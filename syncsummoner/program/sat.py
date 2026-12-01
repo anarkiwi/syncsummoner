@@ -16,7 +16,7 @@ from pysat.solvers import Solver
 from syncsummoner.progress import track
 
 from . import hdl, observe
-from .lanes import Lanes, Words
+from .lanes import ALL_ONES, Lanes, Words
 from .observe import GATES, Cell, Circuit, next_state
 
 SOLVER = "cadical195"
@@ -395,13 +395,13 @@ class Miter:
             self._const(x, self._controls(ties) | settled)
             lanes.forward(x)
             fired = lanes.steps(x, x[lanes.q], True)
-            steady = (x == x[:, :1]).all(axis=1) & ((x[:, 0] == 0) | (x[:, 0] == ~np.uint64(0)))
+            steady = (x == x[:, :1]).all(axis=1) & ((x[:, 0] == 0) | (x[:, 0] == ALL_ONES))
             level = x[:, 0] != 0
             free = [q for q in init if q not in settled]
             self._const(x, {q: init[q] for q in free})
             lanes.forward(x)
             kept = lanes.steps(x, lanes.alg.const(self.start), False) == lanes.alg.const(self.start)
-            ones, zeros = (fired == ~np.uint64(0)).all(axis=1), (fired == 0).all(axis=1)
+            ones, zeros = (fired == ALL_ONES).all(axis=1), (fired == 0).all(axis=1)
             loads = {
                 q: bool(ones[i])
                 for i, q in enumerate(self.qs)
@@ -657,7 +657,7 @@ class Miter:
         unless the order of the two rules could differ: a load onto other than the initial value where
         an enable or the bit itself could keep it, or a kept bit whose load is now constant elsewhere.
         """
-        lanes, ones = self.lanes, ~np.uint64(0)
+        lanes, ones = self.lanes, ALL_ONES
         start = np.where(self.start, ones, np.uint64(0))[:, None]
         has = np.array([q in self.circuit.init for q in self.qs], dtype=bool)[:, None]
         free = x[lanes.q].copy()
@@ -699,7 +699,7 @@ class Miter:
     def _witnesses(self, ties, settled, sources, linked) -> np.ndarray:
         lanes, n = self.lanes, len(ties)
         alg = Words(n)
-        ones = ~np.uint64(0)
+        ones = ALL_ONES
         at = {net: i for i, net in enumerate(self.cells)}
         held = np.zeros((len(self.qs), n), dtype=np.int8) - 1
         ctl = sorted(self.controls)

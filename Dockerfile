@@ -114,7 +114,7 @@ FROM deps-full AS lint
 COPY . .
 RUN /venv/bin/pip install --no-deps -e . \
     && /venv/bin/black --check . \
-    && /venv/bin/pylint syncsummoner tests \
+    && /venv/bin/pylint syncsummoner tests tools \
     && /venv/bin/lint-imports
 
 FROM deps-full AS test

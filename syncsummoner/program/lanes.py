@@ -10,6 +10,8 @@ import numpy as np
 from .observe import GATES, Circuit, next_state
 from .ternary import Ternary
 
+ALL_ONES = np.uint64(np.iinfo(np.uint64).max)
+
 
 class Words:
     """Bit-parallel Boolean algebra over ``uint64`` lanes: each bit of each word is one assignment."""
@@ -20,9 +22,9 @@ class Words:
     def const(self, value) -> np.ndarray:
         """A constant in every lane; a vector of them gives one row per entry."""
         if np.ndim(value):
-            ones = np.where(np.asarray(value, dtype=bool), ~np.uint64(0), np.uint64(0))
+            ones = np.where(np.asarray(value, dtype=bool), ALL_ONES, np.uint64(0))
             return np.repeat(ones[:, None], self.width, axis=1)
-        return np.full(self.width, ~np.uint64(0) if value else np.uint64(0), dtype=np.uint64)
+        return np.full(self.width, ALL_ONES if value else np.uint64(0), dtype=np.uint64)
 
     @staticmethod
     def ite(s: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
