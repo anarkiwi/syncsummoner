@@ -34,7 +34,7 @@ The Pi's RG16 framebuffer holds red in a word's high bits, so the player packs i
 (`ffmpeg -pix_fmt rgb565le`, `playout.to_fb565`). The card's `YUYV` 4:2:2, the one format
 it enumerates, and its MJPEG both arrive in the order advertised, and are decoded as that.
 Measured with Passthru on firmware 1.0.2-rc.9 at 1080p30 on a still whose U follows x and
-V and luma follow y (`captures/diag/chromaphase.py`), its Y, U and V correlated with the
+V and luma follow y (`tools/chromaphase.py`), its Y, U and V correlated with the
 capture:
 
 | Pi packing | Card format | Order read | Y, U, V correlation |
@@ -128,7 +128,7 @@ bracket the device took a message; polling back to back while a write waits
 narrows it to one poll round trip.
 
 The serial link stays far from the backlog that reboots the device (about 11 KB
-of commands queued while the shell is busy, captures/HANDOFF.md): the poller has
+of commands queued while the shell is busy): the poller has
 one command in flight, `modulation status` at 18 bytes, and with one write in
 flight a reply carries at most two monitor lines of at most 36 bytes each beside
 its 279-byte status, about 350 bytes, where the 124-message burst put 62 lines
@@ -158,11 +158,11 @@ output frame (30.02 per second on the host clock at 1080p30). Polled alternately
 `modulation status` (round trip about 1.9 ms each), over 66 MIDI writes to Sidewinder's P1 the
 readback changed 66 times, never between two polls reading the same count, and each write's
 latch frame was pinned to one count: the count after the last one read before the send for 55
-writes, the one after that for 11 (`captures/diag/latchtick.py`). Its tick follows the Pi's flip of the frame it outputs by
+writes, the one after that for 11 (`tools/latchtick.py`). Its tick follows the Pi's flip of the frame it outputs by
 under half a frame: over 446 frames of a session, the tick phase and the flip phase, each intersected
 from its brackets on the shared vblank, put the tick 0 to 4 ms after a flip, and boneoh/RGB Bit
 Rotator's bypass switched the picture on the clip frame the latch less that offset gives, at both
-switches of two sessions (`captures/validate-causal-20261118`). The count advances only while the
+switches of two sessions. The count advances only while the
 transport plays: stopped, it holds its value, and the beat phase steps by a fixed amount per frame
 at the set tempo while it plays.
 
@@ -201,8 +201,7 @@ it. On firmware 1.0.2-rc.4, raw 14-bit CCs sent past pyvmancer to Pinwheel's Lum
 (slot 8) across the range read back `o=0` with the off picture for 0..511 and `o=1023`
 with the on picture for 512..1023, the edge bisected to 511/512; YUV Bit Rotator's
 Direction (slot 7) read back the same way, off at 496 and on at 512 (its picture was not
-live in that state). Evidence: `captures/archive-rc4/toggle/*.json`, tool
-`captures/diag/togglethreshold.py`.
+live in that state). Tool: `tools/togglethreshold.py`.
 
 pyvmancer's `set_param` coerces any nonzero toggle value to on, so a value in 1..511 went
 out on while the firmware, and `BOOL_THRESHOLD`, read it as off. Every toggle value is now
