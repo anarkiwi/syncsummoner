@@ -27,3 +27,6 @@ robotsofdeath/
 .timecode-cache/
 .bench/
 *.features.npz
+/captures
+/profiles
+/.program-cache
