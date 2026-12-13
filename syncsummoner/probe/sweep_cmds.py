@@ -235,30 +235,41 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
-def _sweep_take(directory: str, program: str, chunk: int) -> Path:
+def take_path(directory: str | Path, program: str, chunk: int) -> Path:
+    """Where chunk ``chunk`` of ``program``'s sweep is recorded in a takes directory."""
     from syncsummoner.probe.store import slug
 
     return Path(directory, f"take-{slug(program)}-{chunk:02d}.mkv")
 
 
-def _sweep_cmd(args: argparse.Namespace) -> int:
-    """Capture a plan's chunks back to back as one session, or one chunk alone; 2 on any take's fault."""
-    from syncsummoner.compose.render import RenderConfig
+def capture_plan(plan: str | Path, config: Any, chunk: int | None = None, attempt: int = 1) -> list[dict]:
+    """Capture a plan's chunks back to back as one session, or one chunk alone, beside the plan.
+
+    Each take's attempt record is kept in its ``.meta.json`` under ``attempt-N``; the records are returned.
+    """
     from syncsummoner.probe.locked import capture, read_plan
 
-    chunks, said = read_plan(args.plan)
-    config = RenderConfig.for_format(
-        args.format, strip_px=args.strip_px, source_host=args.source_host, stall_s=args.stall
-    )
-    picked = range(len(chunks)) if args.chunk is None else [args.chunk]
-    outs = [_sweep_take(Path(args.plan).parent, said["program"], k) for k in picked]
+    chunks, said = read_plan(plan)
+    picked = range(len(chunks)) if chunk is None else [chunk]
+    outs = [take_path(Path(plan).parent, said["program"], k) for k in picked]
     records = capture(config, [chunks[k] for k in picked], outs, program=said["program"], clip=said["source"])
     for k, out, record in zip(picked, outs, records):
         meta = out.with_name(out.name + ".meta.json")
         kept = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
-        kept[f"attempt-{args.attempt}"] = record
+        kept[f"attempt-{attempt}"] = record
         meta.write_text(json.dumps(kept, indent=1, default=str), encoding="utf-8")
         LOG.info("%s chunk %d: %s", said["program"], k, record.get("fault", "captured"))
+    return records
+
+
+def _sweep_cmd(args: argparse.Namespace) -> int:
+    """Capture a plan's chunks back to back as one session, or one chunk alone; 2 on any take's fault."""
+    from syncsummoner.compose.render import RenderConfig
+
+    config = RenderConfig.for_format(
+        args.format, strip_px=args.strip_px, source_host=args.source_host, stall_s=args.stall
+    )
+    records = capture_plan(args.plan, config, args.chunk, args.attempt)
     return 2 if any("fault" in r for r in records) else 0
 
 
@@ -283,7 +294,7 @@ def _smoke_cmd(args: argparse.Namespace) -> int:
         **{k: v for k, v in said.items() if k != "regions"},
     )
     code = _sweep_cmd(argparse.Namespace(**{**vars(args), "plan": str(plan), "chunk": 0, "attempt": 1}))
-    wire = load_wire(_sweep_take(str(out), said["program"], 0))
+    wire = load_wire(take_path(str(out), said["program"], 0))
     shift, latch, landed = landing(wire, 1e9 / 30.0)
     latch = latch[wire["sends"]["target"] > START] if "sends" in wire else latch
     print(f"{said['program']}: device frames lead clip frames by {shift.lo}..{shift.hi}")
@@ -333,17 +344,40 @@ def settled_by(
     return replace(chunk, settle=settle), {"frames": settle, "source": str(hold), "measured": True}
 
 
+def collect_plan(
+    plan: str | Path,
+    chunk: int,
+    config: Any,
+    *,
+    hold: str | None = None,
+    settle: dict | None = None,
+    workers: int | None = None,
+) -> dict:
+    """Judge one captured take of a plan and keep its archive rows beside it; the collect summary.
+
+    Its rows wait the settle a ``probe hold`` record measured (``hold``), else ``settle`` as another take's
+    evidence recorded it, else the plan's.
+    """
+    from dataclasses import replace  # pylint: disable=import-outside-toplevel
+
+    from syncsummoner.probe.locked import collect, read_plan
+
+    chunks, said = read_plan(plan)
+    take = take_path(Path(plan).parent, said["program"], chunk)
+    measured = said.get("response", {}).get("measured", True)
+    if settle is not None and hold is None:
+        picked, settle = replace(chunks[chunk], settle=int(settle["frames"])), dict(settle)
+    else:
+        picked, settle = settled_by(chunks[chunk], said["program"], hold, str(plan), measured=measured)
+    return collect(take, picked, clip=said["source"], config=config, workers=workers, settle=settle)
+
+
 def _sweep_collect_cmd(args: argparse.Namespace) -> int:
     """Judge one captured sweep take and keep its archive rows beside it."""
     from syncsummoner.compose.render import RenderConfig
-    from syncsummoner.probe.locked import collect, read_plan
 
-    chunks, said = read_plan(args.plan)
     config = RenderConfig.for_format(args.format, strip_px=args.strip_px)
-    take = _sweep_take(Path(args.plan).parent, said["program"], args.chunk)
-    measured = said.get("response", {}).get("measured", True)
-    chunk, settle = settled_by(chunks[args.chunk], said["program"], args.hold, args.plan, measured=measured)
-    summary = collect(take, chunk, clip=said["source"], config=config, workers=args.workers, settle=settle)
+    summary = collect_plan(args.plan, args.chunk, config, hold=args.hold, workers=args.workers)
     print(json.dumps(summary, indent=1))
     return 0 if summary["evidence_ok"] else 1
 
@@ -388,7 +422,7 @@ def _sweep_commit_cmd(args: argparse.Namespace) -> int:
     chunks, said = read_plan(args.plan)
     config = RenderConfig.for_format(args.format, strip_px=args.strip_px)
     program = said["program"]
-    takes = [_sweep_take(Path(args.plan).parent, program, k) for k in range(len(chunks))]
+    takes = [take_path(Path(args.plan).parent, program, k) for k in range(len(chunks))]
     unmeasured = [str(t) for t in takes if not settle_measured(t)]
     if unmeasured:
         raise ValueError(

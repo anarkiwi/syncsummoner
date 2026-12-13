@@ -487,6 +487,46 @@ ss probe names --archive archive/      # program info into each archive, resumab
 ss probe refit --archive archive/ --out profiles/
 ```
 
+### Certify a new firmware against an archive
+
+An archive holds for the environment it was recorded in: firmware, session format and the device's
+settings (`probe.environment`). A firmware that shows the same pictures joins that environment's class
+and every archive keyed on the class stands. Certification decides it from a short battery of canaries
+instead of a fresh archive:
+
+```sh
+ss probe certify select --archive captures/archive-bw --archive captures/archive-colour -o battery.json
+ss probe certify capture battery.json --out certify/ --source-host pi@videopi   # rig, about an hour
+ss probe certify compare certify/ --archive captures/archive-bw --archive captures/archive-colour -o report.json
+ss probe certify admit report.json --registry environments.json --class E1
+```
+
+| Channel | What the firmware does to a picture | Exercised by |
+| --- | --- | --- |
+| 1 video chain | receiver and transmitter setup: colour space conversion, range, 4:2:2 or 4:4:4, infoframes | Passthru on each archive's clip; a program of each core |
+| 2 controls | each control mode's curve, the Manual+Modulation+MIDI sum, toggles on from 512 | a live parameter of each control mode moved, the fader, a toggle |
+| 3 modulation | the modulation layer | nothing while no archived take drives modulation |
+| 4 bitstream | which of a package's bitstreams loads | every canary's load |
+| 5 timing | the timing id in register 8, sync and H phase | a program whose VHDL reads `registers_in(8)`; Passthru for phase |
+
+`select` is offline. Every committed program with its plan and collected takes is a candidate, and
+what it exercises comes from its declaration, its plan's sampled (live) parameters whose register word
+the settings move, and its VHDL. Passthru runs on every archive; then canaries are taken greedily until
+each element is exercised by `--depth` of them (default 2), within `--max-programs` and `--max-takes`,
+preferring programs of the archive's `score.tsv`, the clip with more chroma, fewer takes and less rig
+time. It prints the coverage matrix and measures the noise floor ([judging.md](judging.md#certifying-against-an-archive)).
+
+`capture` runs the loop check of `device doctor --loop` first and stops if it fails (`--no-doctor`
+skips it), records the device's firmware and settings export before and after, then re-runs each
+canary's archived plan, copied under `certify/<archive>/`, as `probe sweep capture` would, and collects
+each take waiting the settle its archived take waited. Nothing is written into an archive. A canary
+already collected is skipped, so a stopped run resumes; `--program NAME --again` captures one again.
+
+`compare` is offline and exits 1 unless every canary matches its archive. `admit` joins the device's
+environment, as `capture` recorded it, to the class; otherwise it exits 1 and prints the failing channels
+and the archived programs they put in doubt (`affected`), which are the ones to archive again. A
+failing Passthru puts every program in doubt.
+
 What the composer may do with a parameter is its `kind`, and that comes from the
 program's own declaration, never from its slot or its label: the `control_mode` and
 `value_labels` in the config payload of the program's `.vmprog`. The declaration is

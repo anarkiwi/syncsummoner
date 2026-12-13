@@ -59,3 +59,35 @@ only if its bytes changed. A cache that cannot be written is skipped with a warn
 between their decoders (`--workers` overrides) and BLAS held to two threads per
 process. The clip is decoded first, once, so no two jobs decode it side by side.
 Judging next to a capture takes cores from it; run the judge under `nice` there.
+
+## Certifying against an archive
+
+`probe certify compare` judges each canary's takes against the archived takes of the same plan, both
+read from their rows and their one decode. A clip frame shown under one setpoint in both is compared on
+its calibration-size YUV (the last capture showing it on each side), as each plane's mean absolute
+difference in 8-bit levels. Each side is read in its clip's channel order by its own lead-in verdict
+(`<take>.chroma.json`); where either lead-in could not judge one, a black-and-white clip's, the certify
+side is also read with its chroma pair exchanged and the order differing less over the take is kept,
+since an exchange is the session's packing ([hardware.md](hardware.md#a-programs-422-packing-can-come-back-exchanged)).
+Passthru is never read exchanged.
+
+The noise floor comes from the archive itself, measured by `select`: every take whose program has no
+dry control shows its lead-in through Passthru until its load begins, and each such capture is compared
+with the archive's Passthru take's capture of the same clip frame, over `--floor-takes` sessions per
+archive. On the 1.0.2-rc.9 archives a third of those frames are byte-identical and the rest differ by one
+level on scattered samples: no frame's plane differs by more than 0.13 levels in luma or 0.15 in chroma.
+
+A setting matches when the 10th percentile of its frames' differences is within, on every plane, four
+times the floor's worst frame, and never less than 0.5 levels. The chain's noise is per frame and
+sporadic, while a firmware that changes what a setting shows changes every frame under it; a program
+that magnifies the input's one-level noise (a threshold, a posterize) does so only on the frames the
+noise touched, which the low quantile passes over. A setting needs 5 frames in both takes to be
+judged, and a canary passes only when it judged 80% of its archived settings and every one matched.
+`python -m tools.certifydrill battery.json drill/ --fault F` stands archived takes in for certify takes,
+faulted, to try the criterion without the rig: a one-level luma lift, a full to studio range squeeze and
+an exchanged chroma pair each fail every canary, and one-level noise on half the captures passes.
+
+The report names, per channel, the elements that failed: one a failing canary exercises and no passing
+canary does. A failing canary all of whose elements a passing one clears fails on its own program,
+counted under bitstream selection, and puts only that program in doubt. A program whose picture
+depends on state a load does not reset cannot repeat in any session, and fails this way.
