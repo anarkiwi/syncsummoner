@@ -570,3 +570,23 @@ def test_shortfall_says_why_a_canary_fails():
     assert C.shortfall([], [], 3, 8) == "only 3 of 8 archived settings could be compared"
     assert C.shortfall([], [], 0, 0).startswith("only 0")
     assert C.shortfall([], [], 8, 8) == ""
+
+
+def test_admit_refuses_a_class_the_archives_were_not_recorded_in(tmp_path):
+    roots, _, out, features = certified(tmp_path)
+    meta = roots[0].frames / "Lin.json"
+    said = json.loads(meta.read_text(encoding="utf-8"))
+    meta.write_text(
+        json.dumps({**said, "environment": {"class": "E1", "firmware": "1.0.2-rc.9"}}), encoding="utf-8"
+    )
+    doc = json.loads((out / "battery.json").read_text(encoding="utf-8"))
+    doc["archives"] = {r.label: {**r.as_dict(), **C.recorded_under(r)} for r in roots}
+    assert doc["archives"]["archive-bw"] == {
+        **roots[0].as_dict(),
+        "firmware": ["1.0.2-rc.9", "unknown"],
+        "classes": ["E1"],
+    }
+    C.write_json(out / "battery.json", doc)
+    path = C.write_json(tmp_path / "report.json", C.compare(out, roots, features=features))
+    status, said = C.admit(path, tmp_path / "environments.json", "E2")
+    assert status == 1 and said["problems"] == ["the battery's archives are in class ['E1'], not E2"]

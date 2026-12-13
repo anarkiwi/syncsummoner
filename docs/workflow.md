@@ -523,7 +523,8 @@ each take waiting the settle its archived take waited. Nothing is written into a
 already collected is skipped, so a stopped run resumes; `--program NAME --again` captures one again.
 
 `compare` is offline and exits 1 unless every canary matches its archive. `admit` joins the device's
-environment, as `capture` recorded it, to the class; otherwise it exits 1 and prints the failing channels
+environment, as `capture` recorded it, to the class, refusing one the battery's archives were not recorded
+in (`probe rekey` puts the class in each archive); otherwise it exits 1 and prints the failing channels
 and the archived programs they put in doubt (`affected`), which are the ones to archive again. A
 failing Passthru puts every program in doubt.
 

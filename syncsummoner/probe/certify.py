@@ -397,7 +397,7 @@ def battery_of(
     unused = {} if "modulation" in every else {3: "is unused: no archived take drives modulation"}
     return {
         "schema": BATTERY_SCHEMA,
-        "archives": {r.label: r.as_dict() for r in roots},
+        "archives": {r.label: {**r.as_dict(), **recorded_under(r)} for r in roots},
         "canaries": [c.as_dict() for c in chosen],
         "coverage": {
             e: sorted(c.program for c in chosen if e in c.elements)
@@ -410,6 +410,23 @@ def battery_of(
         "rig_s": round(sum(c.rig_s for c in chosen), 1),
         "takes": sum(len(c.takes) for c in chosen),
         "floor": floor_measure(found, roots, takes=floor_takes, spec=spec, floor_of=floor_of),
+    }
+
+
+def recorded_under(root: Root) -> dict[str, list[str]]:
+    """The firmwares and environment classes an archive's committed programs were recorded under."""
+    from syncsummoner.probe.archive import (  # pylint: disable=import-outside-toplevel
+        ENVIRONMENT,
+        FrameArchive,
+        recorded_firmware,
+    )
+
+    metas = FrameArchive(root.frames).committed().values()
+    return {
+        "firmware": sorted({recorded_firmware(m) for m in metas}),
+        "classes": sorted(
+            {str(m[ENVIRONMENT]["class"]) for m in metas if m.get(ENVIRONMENT, {}).get("class")}
+        ),
     }
 
 
@@ -737,6 +754,7 @@ def compare(
     return {
         "schema": BATTERY_SCHEMA,
         "certify": str(out.resolve()),
+        "archives": battery["archives"],
         "verdict": "fail" if problems else "pass",
         "problems": problems,
         "environment": env.get("before"),
@@ -767,6 +785,13 @@ def admit(
     )  # pylint: disable=import-outside-toplevel
 
     report = read_json(report_path)
+    classes = {c for a in report.get("archives", {}).values() for c in a.get("classes", ())}
+    if classes and class_id not in classes:
+        report = {
+            **report,
+            "verdict": "fail",
+            "problems": [f"the battery's archives are in class {sorted(classes)}, not {class_id}"],
+        }
     if report.get("verdict") != "pass" or not report.get("environment"):
         failing = {k: v["failing"] for k, v in report.get("channels", {}).items() if v["status"] == "fail"}
         return 1, {
