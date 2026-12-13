@@ -299,7 +299,7 @@ render plays, as frame-locked takes ([evidence.md](evidence.md)):
 ss --stall 40 probe timecode --synthetic 1 --seconds 351 --out clip.mkv   # the clip every take plays
 ss probe hold takes/take-*.mkv --source clip.mkv --out holds/      # settle and hold per program
 ss probe sweep regions NAME --cover cover-NAME.json --hold holds/hold-NAME.json --source clip.mkv \
-  --audio track.m4a --takes sweep/ [--budget-s 1500 | --settings 64] [--joint 11:6] [--seed N]
+  [--audio track.m4a] --takes sweep/ [--budget-s 1500 | --settings 64] [--joint 11:6] [--seed N]
 ss probe sweep plan NAME --structural --hold holds/hold-NAME.json --source clip.mkv --takes sweep/
 ss probe sweep capture sweep/sweep-NAME.json --source-host pi@videopi   # rig, every take in one session
 ss probe sweep capture sweep/sweep-NAME.json --chunk K --source-host pi@videopi   # recapture one take alone
@@ -336,7 +336,8 @@ before is acknowledged, so a frame lets through only as many as its tick interva
 frame always fits; a setting is measured only once its last write has landed and settled.
 `probe sweep restagger` rewrites existing plans the same way, keeping each original beside it.
 Against a synthetic clip (`probe timecode --synthetic SEED --shot-frames N`, its `.stimulus.json` beside
-it), `probe sweep regions` puts each setting on whole shots instead (`regions.shot_slots`): its writes and
+it), `probe sweep regions` puts each setting on whole shots instead (`regions.shot_slots`) and needs no
+`--audio`, which places settings on the track's bars only for a clip without shots: its writes and
 settle cover the cut, its hold is one shot's uncut motion, and `probe effects` measures each setting on
 that hold ([design.md](design.md#11-effect-intensity-and-safety)), so a program's sweep is one take of minutes. Make the clip with `--one-texture`: a survival
 ratio depends on the picture as well as the setting, so settings that each see their own texture

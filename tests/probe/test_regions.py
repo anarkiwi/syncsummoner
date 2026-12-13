@@ -226,6 +226,20 @@ def test_regions_plans_exactly_the_settings_asked_joint_moves_among_them(tmp_pat
         cli.main(argv + ["--settings", "9"])
 
 
+def test_regions_reads_the_track_only_for_a_clip_without_shots(tmp_path, monkeypatch):
+    argv = _regions_argv(tmp_path, monkeypatch)
+    trackless = [a for i, a in enumerate(argv) if a != "--audio" and argv[i - 1] != "--audio"]
+    with pytest.raises(SystemExit, match="pass --audio"):
+        cli.main(trackless)
+    read = []
+    monkeypatch.setattr(sweep_cmds, "downbeat_frames", lambda audio, fps: read.append(audio))
+    clip = tmp_path / "c.mkv"
+    Path(f"{clip}.stimulus.json").write_text(json.dumps({"stimulus": {"shot_frames": 45}}), encoding="utf-8")
+    shot = [str(clip) if a == "c.mkv" else a for a in trackless if a not in ("--budget-s", "900")]
+    assert cli.main(shot + ["--settings", "9"]) == 0 and not read
+    assert L.read_plan(tmp_path / "sweep-p.json")[1]["regions"]["settings"] == 9
+
+
 def test_shot_slots_put_each_setting_on_whole_shots_its_guard_covering_the_cut():
     placed = R.shot_slots(45, 200, guard=13, limit=7)
     assert [(s.take, s.start, s.guard, s.hold) for s in placed[:5]] == [

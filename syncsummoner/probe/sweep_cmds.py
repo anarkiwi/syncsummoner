@@ -106,6 +106,15 @@ def stimulus_shot(clip: str) -> int | None:
     )
 
 
+def bar_edges(source: str, audio: str | None, shot: int | None, fps: float) -> Any:
+    """The track's bar frames a clip with no shots places its settings on; None for a clip with shots."""
+    if shot is not None:
+        return None
+    if not audio:
+        raise SystemExit(f"{source} has no shots, so its settings sit on the track's bars: pass --audio")
+    return downbeat_frames(audio, fps)
+
+
 def clip_ti(luma: Any, lead: int, tail: int) -> Any:
     """TI of each clip frame against the frame played before it, the lead-in's last for the first."""
     from syncsummoner.aesthetics.survival import information
@@ -165,7 +174,8 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
     clip = decoded.features(args.source, decoded.Spec.of(config), workers=args.workers)
     layout = clip_layout(args.source)
     ti = clip_ti(clip.luma, layout.lead, layout.tail)
-    edges = downbeat_frames(args.audio, config.fps)
+    shot = stimulus_shot(args.source)
+    edges = bar_edges(args.source, args.audio, shot, config.fps)
     guard = guard_frames(int(held["settle"]))
     m = model(args.program)
     ends = session_frames(relocks.lead_in(args.program), config.fps, dry=m.bypass() is not None)
@@ -178,7 +188,6 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
     extra = np.zeros((0, PARAM_COUNT), dtype=np.int64)
     for selector, mover in (tuple(int(x) for x in pair.split(":")) for pair in args.joint):
         extra = np.r_[extra, joint(states[chosen[:1]], selector, mover, values)[1:]]
-    shot = stimulus_shot(args.source)
     if shot is None and args.budget_s is not None:
         placed = slots(ti, edges, guard=guard, budget_s=args.budget_s, overhead_s=overhead_s, fps=config.fps)
         counts = [
@@ -571,7 +580,9 @@ def add_parsers(probe_sub: Any) -> None:
         "alone, and its takes' rows must be collected again with a measured hold before they are committed",
     )
     regions.add_argument("--source", required=True, help="the timecoded clip the takes will play")
-    regions.add_argument("--audio", required=True, help="the track the clip is scored to, for its bars")
+    regions.add_argument(
+        "--audio", help="the track the clip is scored to, for its bars; needed only for a clip with no shots"
+    )
     regions.add_argument("--takes", required=True, help="the sweep's takes directory")
     size = regions.add_mutually_exclusive_group()
     size.add_argument(
