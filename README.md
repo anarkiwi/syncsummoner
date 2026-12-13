@@ -39,6 +39,9 @@ syncsummoner probe run --program all --plan oat,sobol,tongue --out profiles/
 syncsummoner probe sim --program blur --image zoneplate.png
 syncsummoner probe archive --out archive/ [--found-environment]   # native frames for every program, resumable
 syncsummoner probe rekey --archive archive/ --sources FW.uf2,LIB.zip --settings EXPORT.json [--dry-run]
+syncsummoner upgrade fetch --into upgrade/ [--firmware V] [--programs V] [--community V]   # verified releases, card mirror
+syncsummoner upgrade install upgrade/ [--old-card CARD] [--prune] [--yes]   # upload changed files by content
+syncsummoner upgrade verify upgrade/   # firmware, program list and file sizes on the device, exit 1 on mismatch
 syncsummoner upgrade plan --archive archive/ --sources NEW.uf2,NEW.zip --class E1 [--out programs.tsv]
 syncsummoner probe hold takes/take-*.mkv --source clip.mkv --out holds/   # each program's settle and hold
 syncsummoner probe sweep plan|capture|collect|commit ...   # an archive on real footage as locked takes

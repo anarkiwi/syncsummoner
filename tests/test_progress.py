@@ -114,3 +114,45 @@ def test_tracking_with_no_terminal_logs_its_count_and_rate(logs, monkeypatch):
     monkeypatch.setattr(progress, "HEARTBEAT_S", 0.0)
     assert list(progress.track(range(3), desc="steps", total=3, unit="step")) == [0, 1, 2]
     assert "steps 3/3 step" in logs.getvalue() and "step/s" in logs.getvalue()
+
+
+@pytest.mark.parametrize(
+    "count, expected", [(512, "512 B"), (1536, "1.5 KiB"), (3 << 20, "3.0 MiB"), (5 << 30, "5.0 GiB")]
+)
+def test_byte_counts_read_in_binary_units(count, expected):
+    assert progress.size(count) == expected
+
+
+def test_a_transfer_logs_amount_and_rate_with_no_terminal(logs, monkeypatch):
+    monkeypatch.setattr(progress, "HEARTBEAT_S", 0.0)
+    with progress.transfer(4096, desc="file.zip") as moved:
+        moved(2048, 8192)
+    text = logs.getvalue()
+    assert "file.zip 2.0 KiB/8.0 KiB" in text and "/s" in text
+    assert "file.zip: 2.0 KiB at" in text
+
+
+def test_a_transfer_draws_a_byte_bar_on_a_terminal(monkeypatch):
+    drawn = {}
+
+    class Bar:
+        """tqdm stand-in recording its position and total."""
+
+        n, total = 0, 0
+
+        def refresh(self):
+            """Refresh."""
+            drawn["at"] = (self.n, self.total)
+
+        def close(self):
+            """Close."""
+            drawn["closed"] = True
+
+    monkeypatch.setattr(progress.sys.stderr, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(progress, "tqdm", lambda **kwargs: drawn.setdefault("kw", kwargs) and Bar() or Bar())
+    progress.configure(0)
+    with progress.transfer(100, desc="put") as moved:
+        moved(60)
+    assert drawn["at"] == (60, 100) and drawn["closed"]
+    assert drawn["kw"]["unit"] == "B" and drawn["kw"]["unit_scale"]
+    logging.getLogger("syncsummoner").handlers.clear()
