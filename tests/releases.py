@@ -45,10 +45,11 @@ def uf2(image: bytes) -> bytes:
 
 
 def zipped(members: dict[str, bytes]) -> bytes:
+    """A zip of ``members`` whose bytes depend only on them, not on when it was built."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as archive:
         for name, data in members.items():
-            archive.writestr(name, data)
+            archive.writestr(zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0)), data)
     return buf.getvalue()
 
 
