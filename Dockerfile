@@ -45,16 +45,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
         | tar -xz -C /opt \
     && rm -rf /var/lib/apt/lists/*
 
-# The SDK core RTL and the community program sources the liveness analysis elaborates.
+# The SDK core RTL and the community program sources the liveness analysis elaborates, and the
+# last SDK with a core_pkg and program_top per core, which the tests elaborate against too.
 FROM debian:trixie-slim AS upstream
-ARG VIDEOMANCER_SDK=606b6686caf0a211840f453019f4eb9911b545ca
-ARG VIDEOMANCER_COMMUNITY=a51fa544b89e2ed09a6169e9f6abf5549e8e885b
+ARG VIDEOMANCER_SDK=c99513519b2d7e78f9be62008a9dd9194cd344ad
+ARG VIDEOMANCER_SDK_PER_CORE=606b6686caf0a211840f453019f4eb9911b545ca
+ARG VIDEOMANCER_COMMUNITY=37cd2eb8c0547818a059ec02dd91689adec4f06b
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
-RUN for spec in "videomancer-sdk ${VIDEOMANCER_SDK}" "videomancer-community-programs ${VIDEOMANCER_COMMUNITY}"; do \
-        set -- $spec; git init -q /opt/upstream/$1 \
-        && git -C /opt/upstream/$1 fetch -q --depth 1 https://github.com/lzxindustries/$1 $2 \
-        && git -C /opt/upstream/$1 checkout -q FETCH_HEAD && rm -rf /opt/upstream/$1/.git; \
+RUN for spec in "videomancer-sdk ${VIDEOMANCER_SDK} videomancer-sdk" \
+        "videomancer-sdk ${VIDEOMANCER_SDK_PER_CORE} videomancer-sdk-per-core" \
+        "videomancer-community-programs ${VIDEOMANCER_COMMUNITY} videomancer-community-programs"; do \
+        set -- $spec; git init -q /opt/upstream/$3 \
+        && git -C /opt/upstream/$3 fetch -q --depth 1 https://github.com/lzxindustries/$1 $2 \
+        && git -C /opt/upstream/$3 checkout -q FETCH_HEAD && rm -rf /opt/upstream/$3/.git; \
     done
 
 # dd's Cython bindings to CUDD, built against the CUDD release dd pins and verifies.
@@ -72,6 +76,7 @@ COPY --from=hdl-tools /opt/oss-cad-suite /opt/oss-cad-suite
 COPY --from=upstream /opt/upstream /opt/upstream
 ENV SYNCSUMMONER_HDL_BIN=/opt/oss-cad-suite/bin \
     SYNCSUMMONER_SDK=/opt/upstream/videomancer-sdk \
+    SYNCSUMMONER_SDK_PER_CORE=/opt/upstream/videomancer-sdk-per-core \
     SYNCSUMMONER_COMMUNITY=/opt/upstream/videomancer-community-programs
 
 # Dependency-only layers. Copying pyproject alone keeps these cached across source edits.

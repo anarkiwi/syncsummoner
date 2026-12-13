@@ -8,6 +8,7 @@ input port and the video outputs are the output ports, so one fold serves both.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -150,18 +151,51 @@ def _scratch(work: Path | None) -> Path:
     return Path(tempfile.mkdtemp(prefix="hdl-", dir=work))
 
 
+#: Common RTL directories, in the order the SDK's ``fpga/Makefile`` lists them.
+COMMON_RTL = ("serial", "dsp", "utils", "video_stream", "video_timing", "video_sync")
+
+
+def core_files(sdk: Path, core: str) -> list[Path]:
+    """The core package and ``program_top`` entity of ``core``, in the SDK tree's layout.
+
+    The single shared core (``fpga/core/rtl``) is selected by the core's ``core_select_pkg``;
+    earlier SDKs carry a ``core_pkg`` and ``program_top`` per core.
+    """
+    shared, own = sdk / "fpga" / "core" / "rtl", sdk / "fpga" / "core" / core / "rtl"
+    if (shared / "program_top.vhd").exists():
+        files = [shared / "core_pkg.vhd", own / "core_select_pkg.vhd", shared / "program_top.vhd"]
+    else:
+        files = [own / "core_pkg.vhd", own / "program_top.vhd"]
+    missing = [str(f) for f in files if not f.exists()]
+    if missing:
+        raise ToolError(f"SDK at {sdk} has no core {core}: missing {', '.join(missing)}")
+    return files
+
+
+def rtl_files(sdk: Path, core: str, config: str, sources: Iterable[Path]) -> list[Path]:
+    """Every VHDL file ``program_top`` is analysed from, in the SDK build's order, then the program's."""
+    common = sdk / "fpga" / "common" / "rtl"
+    files = [*core_files(sdk, core), common / "core_config" / f"{config}_pkg.vhd"]
+    files += [f for d in COMMON_RTL for f in sorted((common / d).glob("*.vhd"))]
+    return files + list(map(Path, sources))
+
+
+def fingerprint(files: Iterable[Path]) -> str:
+    """BLAKE2b of each file's name and content, in order: what a netlist built from them depends on."""
+    digest = hashlib.blake2b(digest_size=16)
+    for f in files:
+        data = Path(f).read_bytes()
+        digest.update(f"{Path(f).name}\0{len(data)}\0".encode())
+        digest.update(data)
+    return digest.hexdigest()
+
+
 def elaborate(
     tools: Tools, sdk: Path, core: str, config: str, sources: Iterable[Path], work: Path
 ) -> Netlist:
     """``program_top`` from VHDL against the SDK core's entity and common RTL."""
     work.mkdir(parents=True, exist_ok=True)
-    rtl = sdk / "fpga" / "common" / "rtl"
-    files = [
-        sdk / "fpga" / "core" / core / "rtl" / "core_pkg.vhd",
-        sdk / "fpga" / "core" / core / "rtl" / "program_top.vhd",
-    ]
-    files += sorted(p for p in rtl.glob("*/*.vhd") if p.parent.name != "core_config")
-    files += [rtl / "core_config" / f"{config}_pkg.vhd", *map(Path, sources)]
+    files = rtl_files(sdk, core, config, sources)
     lib = work / "lib"
     shutil.rmtree(lib, ignore_errors=True)
     lib.mkdir()
