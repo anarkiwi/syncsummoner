@@ -18,6 +18,7 @@ import numpy as np
 from syncsummoner.compose import frameline, relock
 from syncsummoner.device.v4l2rec import FLAG_ERROR
 from syncsummoner.probe import decoded
+from syncsummoner.probe import footage
 from syncsummoner.probe.patterns import read_codes
 from syncsummoner.progress import LOG
 
@@ -454,8 +455,8 @@ def _lines(
         )
 
     def fitted(s: int, period: tuple[float, float] | None) -> frameline.Line:
-        mine = k[seg[k] == s]
-        return run_line(tau[mine - 1], tau[mine], own[s], jitter, period, group[mine], resolution)
+        mine, lo, hi = _starts(tau, k, seg, s)
+        return run_line(lo, hi, own[s], jitter, period, group[mine], resolution)
 
     lines = {s: fitted(s, None) for s in fixed}
     period = lines[fixed[0]].polygon.periods
@@ -495,6 +496,14 @@ def _lines(
     return lines, clocks, anchored
 
 
+def _starts(
+    tau: np.ndarray, k: np.ndarray, seg: np.ndarray, s: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Run ``s``'s frame starts among ``k``, and the capture times bracketing each."""
+    mine = k[seg[k] == s]
+    return mine, tau[mine - 1], tau[mine]
+
+
 def _clocked(lines: dict, between: list[int], fixed: list[int], seen: list, resolution: float) -> dict:
     """Number each strip-less run between strip-fixed ones by the capture clock (:mod:`relock`).
 
@@ -512,8 +521,8 @@ def _clocked(lines: dict, between: list[int], fixed: list[int], seen: list, reso
     t = 0.5 * (periods[0] + periods[1])
 
     def brackets(s: int, n: np.ndarray) -> relock.Brackets:
-        mine = k[seg[k] == s]
-        return relock.Brackets.of(tau[mine - 1] + resolution, tau[mine], n)
+        _, lo, hi = _starts(tau, k, seg, s)
+        return relock.Brackets.of(lo + resolution, hi, n)
 
     out = {}
     longest = max(between, key=lambda s: int(np.count_nonzero(seg == s)), default=None)
@@ -639,17 +648,21 @@ def _pick(
 
     The later wins a tie within the timestamps' ``resolution``.
     """
-    picked = np.full(count, -1, dtype=np.int64)
     k = np.flatnonzero((shown >= 0) & (shown < count) & np.isin(seg, list(lines)))
-    if not k.size:
-        return picked
-    origin = np.array([lines[int(s)].origin for s in seg[k]])
-    period = np.array([lines[int(s)].period for s in seg[k]])
-    away = np.abs(tau[k] - (origin + (shown[k] + lead + 0.5) * period))
-    away = np.floor(away / resolution) if resolution > 0 else away
-    best = k[np.lexsort((-k, away, shown[k]))]
-    first = np.r_[True, shown[best][1:] != shown[best][:-1]]
-    picked[shown[best][first]] = best[first]
+    if k.size:
+        origin = np.array([lines[int(s)].origin for s in seg[k]])
+        period = np.array([lines[int(s)].period for s in seg[k]])
+        away = np.abs(tau[k] - (origin + (shown[k] + lead + 0.5) * period))
+        away = np.floor(away / resolution) if resolution > 0 else away
+        best = k[np.lexsort((-k, away, shown[k]))]
+        k = best[np.r_[True, shown[best][1:] != shown[best][:-1]]]
+    return by_frame(shown[k], k, count)
+
+
+def by_frame(frames: np.ndarray, captures: np.ndarray, count: int) -> np.ndarray:
+    """Per clip frame, the capture ``captures`` gives it at ``frames`` (the last of several), or -1."""
+    picked = np.full(count, -1, dtype=np.int64)
+    picked[frames] = captures
     return picked
 
 
@@ -847,8 +860,7 @@ def attribute_take(
     if not found.complete:
         lost = lost_frames(found.picked, frames)
         if (lost & (found.picked < 0)).any():
-            edges = np.flatnonzero(np.diff(np.r_[0, lost.astype(np.int8), 0]))
-            spans = ", ".join(f"{a}-{b - 1}" for a, b in zip(edges[::2], edges[1::2]))
+            spans = ", ".join(f"{a}-{b - 1}" for a, b in footage.runs(lost))
             breaks = int(frameline.segments(frames["t_ns"], frames["sequence"])[-1])
             raise SignalLossError(
                 f"{take}: signal loss: the card lost the device's signal over clip frames {spans} "

@@ -21,6 +21,7 @@ from typing import Any, Callable, Mapping
 
 import numpy as np
 
+from syncsummoner.device.playout import digest_into
 from syncsummoner.device.recorder import INSPECT_SIZE
 from syncsummoner.device.stored import Stored, captures
 from syncsummoner.device.v4l2rec import read_log, sidecar
@@ -145,9 +146,7 @@ def content_key(path: str | Path) -> str:
     digest = hashlib.sha256()
     for part in (Path(path), sidecar(path)):
         if part.is_file():
-            with open(part, "rb") as handle:
-                while block := handle.read(HASH_BLOCK):
-                    digest.update(block)
+            digest_into(digest, part, HASH_BLOCK)
     return digest.hexdigest()
 
 

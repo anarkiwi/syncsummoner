@@ -26,7 +26,7 @@ from syncsummoner.device.stored import captures
 from syncsummoner.device.v4l2rec import sidecar
 from syncsummoner.probe.chroma import SWAP
 from syncsummoner.probe.fit import load_measurements, save_measurements
-from syncsummoner.probe.store import ProgramKey, atomic_write, slug, temp_sibling
+from syncsummoner.probe.store import ProgramDirectory, ProgramKey, atomic_write, slug, temp_sibling
 
 __all__ = [
     "ARCHIVE_SCHEMA_VERSION",
@@ -474,7 +474,7 @@ class FrameReader:
         ]
 
 
-class FrameArchive:
+class FrameArchive(ProgramDirectory):
     """Native frame archives under ``directory``, one video plus sidecar per program.
 
     The JSON metadata is written last and is the commit marker, as in the result
@@ -504,12 +504,7 @@ class FrameArchive:
 
     def paths(self, program: str) -> tuple[Path, Path, Path]:
         """Single-file video, sidecar and metadata paths for one program."""
-        stem = slug(program)
-        return (
-            self.directory / f"{stem}{VIDEO_SUFFIX}",
-            self.directory / f"{stem}.parquet",
-            self.directory / f"{stem}.json",
-        )
+        return self.named(program, VIDEO_SUFFIX, ".parquet", ".json")
 
     def files(self, program: str, meta: Mapping[str, Any]) -> list[Path]:
         """The video an archive's metadata names, a file or a listing, then any parts it lists."""
@@ -585,19 +580,6 @@ class FrameArchive:
             except (OSError, ValueError):
                 continue
             found[str(verdict.get("program", path.name[: -len(DARK_SUFFIX)]))] = verdict
-        return found
-
-    def committed(self) -> dict[str, dict[str, Any]]:
-        """Metadata of every complete archive, keyed by program name."""
-        found = {}
-        for path in sorted(self.directory.glob("*.json")):
-            try:
-                program = str(json.loads(path.read_text(encoding="utf-8")).get("program", ""))
-            except (OSError, ValueError):
-                continue
-            meta = self.meta(program) if program else None
-            if meta is not None:
-                found[program] = meta
         return found
 
     def rows(self, program: str) -> list[FrameRow]:

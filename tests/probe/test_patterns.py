@@ -5,6 +5,7 @@ import pytest
 from scipy.ndimage import zoom
 
 from syncsummoner.probe import patterns
+from tests.probe import assert_unit_rgb
 
 WIDTH, HEIGHT = 96, 64
 GAIN, PEDESTAL = 0.96, 18.0 / 255.0
@@ -29,10 +30,7 @@ def degrade(image, *, noise=0.01, scale=1.0, seed=3):
 @pytest.mark.parametrize("name", patterns.PATTERNS)
 def test_generate_contract(name):
     """Generate contract."""
-    out = frame(name, index=5)
-    assert out.shape == (HEIGHT, WIDTH, 3)
-    assert out.dtype == np.float32
-    assert 0.0 <= out.min() and out.max() <= 1.0
+    assert_unit_rgb(frame(name, index=5), HEIGHT, WIDTH)
 
 
 def test_unknown_pattern():

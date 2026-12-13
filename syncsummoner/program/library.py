@@ -189,3 +189,8 @@ class Library:
         if len(hits) != 1:
             raise KeyError(f"{name!r} matches {len(hits)} programs: {[p.name for p in hits]}")
         return hits[0]
+
+
+def program_names(names: list[str]) -> list[str]:
+    """``names``, or every program in the default library's for ``["all"]``."""
+    return [p.name for p in Library.default().programs] if names == ["all"] else names

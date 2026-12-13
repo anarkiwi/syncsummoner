@@ -16,19 +16,17 @@ from syncsummoner.aesthetics.levels import (
 from tests.aesthetics import grating, texture, to_rgb
 
 
-def test_luma_matches_bt601_weights():
-    """Pure primaries carry the BT.601 luma coefficients."""
-    frame = np.zeros((2, 2, 3), dtype=np.float32)
-    frame[..., 1] = 1.0
-    assert luma(frame) == pytest.approx(0.587, abs=1e-6)
-
-
-def test_the_two_luma_bases_are_distinct_and_both_normalised():
+@pytest.mark.parametrize("basis, green", [(luma, 0.587), (luma_709, 0.7152)], ids=["bt601", "bt709"])
+def test_each_luma_basis_weights_a_pure_primary_by_its_own_coefficient(basis, green):
     """601 and 709 weight green differently; every consumer picks one explicitly."""
     frame = np.zeros((2, 2, 3), dtype=np.float32)
     frame[..., 1] = 1.0
+    assert basis(frame) == pytest.approx(green, abs=1e-6)
+
+
+def test_the_709_basis_is_normalised():
+    """The Rec.709 weights sum to one, so a neutral frame keeps its level."""
     assert LUMA_709.sum() == pytest.approx(1.0, abs=1e-6)
-    assert luma_709(frame) == pytest.approx(0.7152, abs=1e-6)
 
 
 def test_downscale_caps_either_dimension_and_never_enlarges():

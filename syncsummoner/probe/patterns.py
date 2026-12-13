@@ -60,7 +60,8 @@ def generate(name, *, width, height, frame_index=0, rng, **params):
     return np.clip(frame, 0.0, 1.0).astype(np.float32, copy=False)
 
 
-def _centred(width, height):
+def centred(width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
+    """Centred isotropic pixel axes, ``x`` a row and ``y`` a column, the longer side spanning [-1, 1]."""
     radius = max(width, height) / 2.0
     x = (np.arange(width, dtype=np.float32) - (width - 1) / 2.0) / radius
     y = (np.arange(height, dtype=np.float32) - (height - 1) / 2.0) / radius
@@ -78,7 +79,7 @@ def _zoneplate(width, height, _frame_index, _rng, nyquist_frac=1.0):
 def _grating_sweep(
     width, height, frame_index, _rng, cpp_min=0.005, cpp_max=0.25, hz=1.0, fps=60.0, angle=0.0
 ):
-    x, y = _centred(width, height)
+    x, y = centred(width, height)
     scale = max(width, height) / 2.0
     u = (np.cos(angle) * x + np.sin(angle) * y) * scale + scale
     chirp = cpp_min * u + 0.5 * (cpp_max - cpp_min) / (2.0 * scale) * u**2
@@ -152,7 +153,7 @@ def _dot_lattice(width, height, _frame_index, _rng, pitch=16.0, sigma=1.6, offse
 
 
 def _siemens_star(width, height, _frame_index, _rng, spokes=36):
-    x, y = _centred(width, height)
+    x, y = centred(width, height)
     theta = np.arctan2(np.broadcast_to(y, (height, width)), np.broadcast_to(x, (height, width)))
     return (np.sin(spokes * theta) > 0).astype(np.float32)
 
@@ -194,7 +195,7 @@ def _black(width, height, _frame_index, _rng):
 
 def _motion_ball(width, height, frame_index, _rng, fps=60.0, hz=1.0, radius=0.08, background=0.1):
     t = frame_index / fps
-    x, y = _centred(width, height)
+    x, y = centred(width, height)
     cx = 0.8 * np.sin(2.0 * np.pi * 0.5 * hz * t)
     cy = 0.7 - 1.4 * np.abs(np.sin(np.pi * hz * t))
     dist = np.hypot(x - cx, y - cy)

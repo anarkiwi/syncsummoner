@@ -212,10 +212,8 @@ def test_analyze_frames_single_frame():
     assert vf.shot_boundaries.size == 0 and vf.motion_energy.size == 1
 
 
-def test_read_video_converts_to_rgb(monkeypatch):
-    import cv2
-
-    frames = [np.full((4, 4, 3), c, np.uint8) for c in (10, 200)]
+def fake_capture(frames, fps):
+    """A minimal cv2.VideoCapture stand-in serving ``frames`` at ``fps``."""
 
     class FakeCap:
         """Minimal cv2.VideoCapture stand-in."""
@@ -224,7 +222,7 @@ def test_read_video_converts_to_rgb(monkeypatch):
             self.i = 0
 
         def get(self, _prop):
-            return 24.0
+            return fps
 
         def read(self):
             if self.i >= len(frames):
@@ -235,7 +233,15 @@ def test_read_video_converts_to_rgb(monkeypatch):
         def release(self):
             pass
 
-    monkeypatch.setattr(cv2, "VideoCapture", FakeCap)
+    return FakeCap
+
+
+def test_read_video_converts_to_rgb(monkeypatch):
+    import cv2
+
+    frames = [np.full((4, 4, 3), c, np.uint8) for c in (10, 200)]
+
+    monkeypatch.setattr(cv2, "VideoCapture", fake_capture(frames, 24.0))
     stack, fps = F.read_video("fake.mp4")
     assert fps == 24.0 and stack.shape == (2, 4, 4, 3)
     assert stack.max() <= 1.0
@@ -285,25 +291,7 @@ def test_streaming_video_analysis_matches_the_whole_stack(monkeypatch):
     frames = [(rng.random((6, 8, 3)) * 255).astype(np.uint8) for _ in range(5)]
     frames[3] = np.full((6, 8, 3), 250, np.uint8)
 
-    class FakeCap:
-        """Minimal cv2.VideoCapture stand-in."""
-
-        def __init__(self, _path):
-            self.i = 0
-
-        def get(self, _prop):
-            return 25.0
-
-        def read(self):
-            if self.i >= len(frames):
-                return False, None
-            self.i += 1
-            return True, frames[self.i - 1]
-
-        def release(self):
-            pass
-
-    monkeypatch.setattr(cv2, "VideoCapture", FakeCap)
+    monkeypatch.setattr(cv2, "VideoCapture", fake_capture(frames, 25.0))
     stack, fps = F.read_video("fake.mkv")
     want = F.analyze_frames(stack, fps=fps)
     got = F.analyze_video("fake.mkv")

@@ -27,3 +27,4 @@ robotsofdeath/
 .timecode-cache/
 .bench/
 *.features.npz
+.pysayme/

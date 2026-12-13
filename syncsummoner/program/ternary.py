@@ -173,14 +173,19 @@ class Ternary:
                 z[row], o[row], moved = nz, no, True
         return moved
 
-    def simulate(self, ties: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Rails of every row for ``ties`` (controls by lane, 0/1, or -1 for X), storage settled."""
-        alg = Rails(ties.shape[0])
-        z = np.zeros((self.size, alg.lanes), dtype=bool)
-        o = np.zeros((self.size, alg.lanes), dtype=bool)
+    def _tied(self, ties: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Rails by lane with the constants set and the controls at ``ties`` (0/1, -1 for X), the rest X."""
+        z = np.zeros((self.size, ties.shape[0]), dtype=bool)
+        o = np.zeros((self.size, ties.shape[0]), dtype=bool)
         z[self.zero], o[self.one] = True, True
         for k, net in self.circuit.controls().items():
             z[self.index[net]], o[self.index[net]] = ties[:, k] == 0, ties[:, k] == 1
+        return z, o
+
+    def simulate(self, ties: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Rails of every row for ``ties`` (controls by lane, 0/1, or -1 for X), storage settled."""
+        alg = Rails(ties.shape[0])
+        z, o = self._tied(ties)
         while True:
             self._forward(z, o, alg)
             if not self._settle(z, o, alg):
@@ -215,16 +220,11 @@ class Ternary:
         """Rails of every row by lane, without settling: controls at ``ties`` (0/1, or -1 for X), the
         nets in ``fixed`` at their values, every other storage bit X.
         """
-        lanes = ties.shape[0]
-        z = np.zeros((self.size, lanes), dtype=bool)
-        o = np.zeros((self.size, lanes), dtype=bool)
-        z[self.zero], o[self.one] = True, True
-        for k, net in self.circuit.controls().items():
-            z[self.index[net]], o[self.index[net]] = ties[:, k] == 0, ties[:, k] == 1
+        z, o = self._tied(ties)
         for i, nets in enumerate(fixed):
             for net, v in nets.items():
                 z[self.index[net], i], o[self.index[net], i] = not v, v
-        self._forward(z, o, Rails(lanes))
+        self._forward(z, o, Rails(ties.shape[0]))
         return z, o
 
     def reach(

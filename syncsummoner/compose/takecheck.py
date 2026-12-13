@@ -18,6 +18,7 @@ import enum
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
@@ -40,6 +41,7 @@ from syncsummoner.probe.footage import (
     clock_model,
     motion_model,
     recording_of,
+    runs,
     source_series,
     unit_frames,
 )
@@ -119,10 +121,8 @@ class Trace:
 
 def picks(shown: np.ndarray, count: int) -> np.ndarray:
     """Per clip frame, the capture :func:`~syncsummoner.probe.footage.attribute` gave it, or -1."""
-    picked = np.full(count, -1, dtype=np.int64)
     seen = np.flatnonzero((shown >= 0) & (shown < count))
-    picked[shown[seen]] = seen
-    return picked
+    return lock.by_frame(shown[seen], seen, count)
 
 
 def measure(frames: np.ndarray, picked: np.ndarray, model: ClockModel | None, how: str) -> Trace:
@@ -392,7 +392,7 @@ def judge(
 ) -> list[Verdict]:
     """Every bar of a trace, judged on what it kept of the same bar of the source."""
     verdicts = []
-    for a, b in zip(edges[:-1], edges[1:]):
+    for a, b in pairwise(edges):
         kept = aesthetics.survival_stats(source_si[a:b], source_ti[a:b], out.si[a:b], out.ti[a:b])
         verdicts.append(Verdict(a / fps, b / fps, kept, fault(out, a, b, kept)))
     return verdicts
@@ -448,11 +448,6 @@ class CheckReport:
         return said + [str(span) for span in self.spans]
 
 
-def _runs(dead: np.ndarray) -> list[tuple[int, int]]:
-    edges = np.flatnonzero(np.diff(np.r_[0, dead.astype(np.int8), 0]))
-    return list(zip(edges[::2], edges[1::2]))
-
-
 def cover(
     cuts: Sequence[Cut],
     verdicts: Mapping[str, Sequence[Verdict]],
@@ -475,7 +470,7 @@ def cover(
         index = np.flatnonzero((middles >= cut.start) & (middles < cut.end))
         dead = np.array([verdicts[cut.program][i].fault is not None for i in index], dtype=bool)
         cursor = cut.start
-        for a, b in _runs(dead):
+        for a, b in runs(dead):
             run = index[a:b]
             lone = run.size == 1 and verdicts[cut.program][run[0]].fault not in UNSPARED
             if lone and destroy(0.5 * (grid[run[0]].start + grid[run[0]].end)):

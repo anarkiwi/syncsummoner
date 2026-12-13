@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-import multiprocessing
 import resource
 import time
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import Iterator, Sequence
 
 import numpy as np
@@ -15,7 +13,7 @@ from syncsummoner.progress import track
 
 from . import observe
 from .declared import PARAM_COUNT, field, register_value
-from .library import Library
+from .library import program_names
 from .model import TIMING, ProgramModel
 from .model import model as build
 
@@ -195,15 +193,7 @@ def surveys(names: Sequence, jobs: int = 1, **kwargs) -> Iterator[dict]:
     """:func:`survey` of each program, ``jobs`` at once in their own processes sharing the memory this
     one may use, each as it finishes; ``kwargs`` go to :func:`~.model.model`.
     """
-    jobs = max(1, min(jobs, len(names)))
-    memory = observe.memory_limit() // jobs
-    if jobs == 1:
-        yield from track((survey(n, memory, **kwargs) for n in names), total=len(names), desc="survey")
-        return
-    context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(max_workers=jobs, mp_context=context) as pool:
-        done = as_completed([pool.submit(survey, n, memory, **kwargs) for n in names])
-        yield from track((f.result() for f in done), total=len(names), desc="survey")
+    return observe.each_program(survey, names, jobs, "survey", **kwargs)
 
 
 def add_parser(program_sub) -> None:
@@ -217,7 +207,6 @@ def add_parser(program_sub) -> None:
 
 
 def _survey_cmd(args) -> int:
-    names = [p.name for p in Library.default().programs] if args.names == ["all"] else args.names
-    for row in surveys(names, args.jobs):
+    for row in surveys(program_names(args.names), args.jobs):
         print(json.dumps(row), flush=True)
     return 0

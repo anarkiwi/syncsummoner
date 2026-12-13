@@ -143,7 +143,44 @@ def atomic_write(path: Path, write: Callable[[Path], None]) -> None:
         tmp.unlink(missing_ok=True)
 
 
-class ResultStore:
+def held_record(hold: str | Path, program: str) -> dict:
+    """A ``probe hold`` record, refused when it measured another program."""
+    held = json.loads(Path(hold).read_text(encoding="utf-8"))
+    if held["program"] != program:
+        raise ValueError(f"{hold} measured {held['program']}, not {program}")
+    return held
+
+
+class ProgramDirectory:
+    """Per-program artefacts under ``directory``, named by the program's :func:`slug`, each committed by
+    a JSON metadata file naming its program."""
+
+    directory: Path
+
+    def named(self, program: str, *suffixes: str) -> tuple[Path, ...]:
+        """``program``'s artefact path for each suffix."""
+        stem = slug(program)
+        return tuple(self.directory / f"{stem}{suffix}" for suffix in suffixes)
+
+    def meta(self, program: str) -> dict[str, Any] | None:
+        """Committed metadata for ``program``, or None when nothing usable is stored."""
+        raise NotImplementedError
+
+    def committed(self) -> dict[str, dict[str, Any]]:
+        """Metadata of every committed artefact, keyed by program name."""
+        found = {}
+        for path in sorted(self.directory.glob("*.json")):
+            try:
+                program = str(json.loads(path.read_text(encoding="utf-8")).get("program", ""))
+            except (OSError, ValueError):
+                continue
+            meta = self.meta(program) if program else None
+            if meta is not None:
+                found[program] = meta
+        return found
+
+
+class ResultStore(ProgramDirectory):
     """One measurement artefact per program under ``directory``.
 
     The metadata sidecar is written last and is the commit marker: a process
@@ -157,8 +194,7 @@ class ResultStore:
 
     def paths(self, program: str) -> tuple[Path, Path]:
         """Data and metadata paths for one program."""
-        stem = slug(program)
-        return self.directory / f"{stem}.parquet", self.directory / f"{stem}.json"
+        return self.named(program, ".parquet", ".json")
 
     def meta(self, program: str) -> dict[str, Any] | None:
         """Committed metadata for ``program``, or None when nothing usable is stored."""
@@ -227,16 +263,3 @@ class ResultStore:
         """
         lookup = keys.get if isinstance(keys, Mapping) else keys
         return [p for p in programs if (key := lookup(p)) is None or not self.has(p, key)]
-
-    def committed(self) -> dict[str, dict[str, Any]]:
-        """Metadata of every committed artefact, keyed by program name."""
-        found = {}
-        for path in sorted(self.directory.glob("*.json")):
-            try:
-                program = str(json.loads(path.read_text(encoding="utf-8")).get("program", ""))
-            except (OSError, ValueError):
-                continue
-            meta = self.meta(program) if program else None
-            if meta is not None:
-                found[program] = meta
-        return found

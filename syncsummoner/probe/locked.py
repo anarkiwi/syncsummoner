@@ -435,8 +435,6 @@ def capture(
     from syncsummoner.compose.timecode import clip_layout  # pylint: disable=import-outside-toplevel
     from syncsummoner.device.recorder import (  # pylint: disable=import-outside-toplevel
         Recorder,
-        await_transmitting,
-        require_input,
         require_route,
         require_signal,
     )
@@ -455,10 +453,7 @@ def capture(
         }
 
     def load(name: str) -> Any:
-        rig.session.load_program(name, link=rig.link)
-        require_route(rig.transport, program=name, route=config.route)
-        await_transmitting(rig.transport, program=name, timing=config.timing)
-        require_input(rig.transport, program=name, source=config.source)
+        render.ready_program(rig, config, name)
         if name == program:
             record["program_info"] = rig.transport.program_payload()
         return rig.transport.program_info()

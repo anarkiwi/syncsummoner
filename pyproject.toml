@@ -56,6 +56,7 @@ dev = [
     "pytest-xdist>=3.6",
     "pytest-timeout>=2.3",
     "import-linter>=2.0",
+    "pysayme>=0.8.2",
 ]
 
 [tool.setuptools.packages.find]
@@ -77,6 +78,16 @@ testpaths = ["tests"]
 [tool.coverage.run]
 branch = true
 omit = ["syncsummoner/cli.py"]
+
+[tool.pysayme]
+roots = ["syncsummoner", "tests", "tools"]
+behaviour = true
+strict-reasons = true
+
+[tool.pysayme.allow]
+"syncsummoner/aesthetics/survival.py:_plane -> skimage.util:img_as_float32" = "takes luma of RGB and never rescales 8-bit input, so SI and TI keep the frame's own units; alike only on single-channel float probes"
+"syncsummoner/compose/matched.py:matched_scores -> skimage.filters:threshold_niblack" = "shape only: both return one helper's pair combined; a robust matched-control score, not a local image threshold"
+"syncsummoner/probe/dedupe.py:dedupe -> librosa:load" = "shape only: try/except fallbacks around a rewrite of a video take; nothing here decodes audio"
 
 [tool.pylint.main]
 jobs = 0

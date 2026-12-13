@@ -12,9 +12,7 @@ from typing import Mapping
 
 import numpy as np
 from scipy.special import ndtri_exp  # pylint: disable=no-name-in-module
-from scipy.stats import chi2, norm
-
-from syncsummoner.aesthetics.survival import SIGMA
+from scipy.stats import chi2
 
 
 @dataclass(frozen=True)
@@ -115,8 +113,3 @@ def effective(u: np.ndarray) -> float:
     d = u - u.mean()
     rho = float(d[:-1] @ d[1:] / float(d @ d))
     return float(np.clip(u.size * (1 - rho) / (1 + rho), 1.0, u.size))
-
-
-def critical(tests: int, sigma: float = SIGMA) -> float:
-    """The one-sided z a test must pass for a family-wise error of the ``sigma`` tail over ``tests``."""
-    return float(norm.isf(norm.sf(sigma) / max(1, int(tests))))

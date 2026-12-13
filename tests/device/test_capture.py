@@ -61,10 +61,11 @@ def test_open_raises_when_card_absent(opened):
         capture.open()
 
 
-def test_read_before_open_raises(opened):
+@pytest.mark.parametrize("method", ["read", "read_raw"])
+def test_reading_before_open_raises(opened, method):
     capture, _, _ = opened
     with pytest.raises(CaptureError, match="not open"):
-        capture.read()
+        getattr(capture, method)()
 
 
 @pytest.mark.parametrize("colour", sorted(MEASURED_YUYV))
@@ -112,12 +113,6 @@ def test_read_returns_none_on_failed_grab(opened):
 def test_read_raw_returns_none_on_failed_grab(opened):
     capture, _, _ = opened
     assert capture.open().read_raw() is None
-
-
-def test_read_raw_before_open_raises(opened):
-    capture, _, _ = opened
-    with pytest.raises(CaptureError, match="not open"):
-        capture.read_raw()
 
 
 def test_one_read_costs_one_grab(opened):

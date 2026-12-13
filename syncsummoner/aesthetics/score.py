@@ -12,7 +12,7 @@ import numpy as np
 
 from syncsummoner.aesthetics.channels import gabor_energy
 from syncsummoner.aesthetics.dynamics import DynamicsResult, analyze_dynamics
-from syncsummoner.aesthetics.levels import LevelStats, level_stats, passthrough_distance
+from syncsummoner.aesthetics.levels import LevelStats, as_rgb, level_stats, passthrough_distance
 from syncsummoner.aesthetics.motion import MotionStats, motion_stats
 from syncsummoner.aesthetics.spectrum import spectral_stats
 from syncsummoner.aesthetics.surprisal import information_content
@@ -64,10 +64,7 @@ def _mean_dataclass(items: list, cls: type):
 
 
 def _as_stack(frames: np.ndarray) -> np.ndarray:
-    stack = np.asarray(frames, dtype=np.float32)
-    if stack.ndim != 4 or stack.shape[-1] != 3 or stack.shape[0] == 0:
-        raise ValueError(f"expected a non-empty (T, H, W, 3) frame stack, got shape {stack.shape}")
-    return stack
+    return as_rgb(frames, 4, "a non-empty (T, H, W, 3) frame stack", nonempty=True)
 
 
 def _band_distance(value: float, band: tuple[float, float]) -> float:

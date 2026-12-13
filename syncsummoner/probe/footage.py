@@ -26,6 +26,7 @@ __all__ = [
     "decode_recording",
     "motion_model",
     "recording_of",
+    "runs",
     "source_series",
     "unit_frames",
 ]
@@ -59,6 +60,12 @@ class ClockModel:
         return self.origin + self.interval * np.asarray(index, dtype=np.float64)
 
 
+def runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """Each maximal run of true entries in ``mask`` as a half-open ``(start, stop)``."""
+    edges = np.flatnonzero(np.diff(np.r_[0, np.asarray(mask).astype(np.int8), 0]))
+    return list(zip(edges[::2], edges[1::2]))
+
+
 def _agreeing(times: np.ndarray, codes: np.ndarray, interval: float, bits: int, period: int | None):
     """Unwrapped codes, and which captures agree with the modal lag in runs no misread could make.
 
@@ -76,10 +83,9 @@ def _agreeing(times: np.ndarray, codes: np.ndarray, interval: float, bits: int, 
         off = (off + span / 2.0) % span - span / 2.0
         codes = codes + period * np.rint(((times - mode) / interval - codes) / period)
     hit = np.abs(off) <= interval / 2.0 + interval / 4.0
-    edges = np.flatnonzero(np.diff(np.r_[0, hit.astype(np.int8), 0]))
     keep = np.zeros(hit.size, dtype=bool)
     least = 1.0 + np.log2(max(2, hit.size)) / bits
-    for start, stop in zip(edges[::2], edges[1::2]):
+    for start, stop in runs(hit):
         if np.unique(codes[start:stop]).size > least:
             keep[start:stop] = True
     return codes, keep

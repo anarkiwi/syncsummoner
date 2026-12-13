@@ -60,15 +60,23 @@ def rows(count, *, program="bitcrush", gaps=()):
     ]
 
 
-class FakeDecoder:
+class FakeFfmpeg:
+    """A decoder stand-in reading the recording's concatenated frames of one ``size``, logging each call."""
+
+    def __init__(self, size, truncate):
+        self.size = size
+        self.nbytes = size[0] * size[1] * CHANNELS
+        self.truncate = truncate
+        self.calls = []
+
+
+class FakeDecoder(FakeFfmpeg):
     """``subprocess.run`` stand-in slicing the recording's concatenated frames."""
 
     def __init__(self, fps, size, *, returncode=0, truncate=False):
+        super().__init__(size, truncate)
         self.fps = fps
-        self.nbytes = size[0] * size[1] * CHANNELS
         self.returncode = returncode
-        self.truncate = truncate
-        self.calls = []
 
     def __call__(self, argv, capture_output=False, check=False):
         """Return the frame the seek offset names."""
@@ -82,14 +90,11 @@ class FakeDecoder:
         )
 
 
-class FakeStreamer:
+class FakeStreamer(FakeFfmpeg):
     """``Popen`` stand-in serving the recording's frames in order on stdout."""
 
     def __init__(self, size=SIZE, *, truncate=False):
-        self.size = size
-        self.nbytes = size[0] * size[1] * CHANNELS
-        self.truncate = truncate
-        self.calls = []
+        super().__init__(size, truncate)
 
     def __call__(self, argv, stdout=None, stderr=None, pass_fds=()):
         """Serve the slice asked for, downscaling as the decoder would when told to."""

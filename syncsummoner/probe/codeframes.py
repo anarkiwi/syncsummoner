@@ -17,6 +17,8 @@ from typing import Iterator, Sequence
 import cv2
 import numpy as np
 
+from syncsummoner.aesthetics.levels import area_resize
+from syncsummoner.aesthetics.survival import pearson
 from syncsummoner.device.profile import ProgramStyle
 from syncsummoner.probe import patterns
 
@@ -112,13 +114,8 @@ _STYLE = {
 }
 
 
-@lru_cache(maxsize=16)
-def _axes(width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
-    """Centred isotropic pixel axes, zero-mean and mutually orthogonal."""
-    scale = max(width, height) / 2.0
-    x = ((np.arange(width, dtype=np.float32) - (width - 1) / 2.0) / scale)[None, :]
-    y = ((np.arange(height, dtype=np.float32) - (height - 1) / 2.0) / scale)[:, None]
-    return x, y
+#: Centred isotropic pixel axes, zero-mean and mutually orthogonal, kept per frame size.
+_axes = lru_cache(maxsize=16)(patterns.centred)
 
 
 @lru_cache(maxsize=16)
@@ -157,12 +154,7 @@ def _luma(frame: np.ndarray) -> np.ndarray:
 
 def _decimate(frame: np.ndarray, grid: int = RAMP_GRID) -> np.ndarray:
     """Area-average down to the ramp's own scale, where the carrier is not noise."""
-    height, width = frame.shape[:2]
-    scale = grid / min(height, width)
-    if scale >= 1.0:
-        return frame
-    size = (max(1, round(width * scale)), max(1, round(height * scale)))
-    return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    return area_resize(frame, grid / min(frame.shape[:2]))
 
 
 @dataclass(frozen=True)
@@ -366,11 +358,9 @@ def _correlation(reference: np.ndarray, field: np.ndarray) -> float:
     """
     if not np.isfinite(field).all():
         return 0.0
-    a = np.asarray(reference, dtype=np.float64).ravel()
-    b = np.asarray(field, dtype=np.float64).ravel()
-    a, b = a - a.mean(), b - b.mean()
-    scale = float(np.sqrt(float(a @ a) * float(b @ b)))
-    return float(a @ b / scale) if scale > 0.0 else 0.0
+    return pearson(
+        np.asarray(reference, dtype=np.float64).ravel(), np.asarray(field, dtype=np.float64).ravel()
+    )
 
 
 def register(frame: np.ndarray, loop: CodeLoop) -> Registration:

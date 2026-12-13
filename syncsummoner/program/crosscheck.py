@@ -7,9 +7,7 @@ it, so a bit the miter finds live and another method finds dead is a fault of th
 from __future__ import annotations
 
 import json
-import multiprocessing
 import time
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from typing import Iterator, Sequence
 
 import numpy as np
@@ -18,7 +16,7 @@ from syncsummoner.progress import track
 
 from . import observe
 from .declared import field
-from .library import Library
+from .library import program_names
 from .model import TIMING, ProgramModel
 from .model import model as build
 
@@ -86,17 +84,7 @@ def crosschecks(names: Sequence, jobs: int = 1, presets: bool = False, **kwargs)
     """:func:`verdicts` of each program, ``jobs`` at once in their own processes sharing the memory this
     one may use, each as it finishes.
     """
-    jobs = max(1, min(jobs, len(names)))
-    memory = observe.memory_limit() // jobs
-    if jobs == 1:
-        yield from track(
-            (verdicts(n, presets, memory, **kwargs) for n in names), total=len(names), desc="crosscheck"
-        )
-        return
-    context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(max_workers=jobs, mp_context=context) as pool:
-        done = as_completed([pool.submit(verdicts, n, presets, memory, **kwargs) for n in names])
-        yield from track((f.result() for f in done), total=len(names), desc="crosscheck")
+    return observe.each_program(verdicts, names, jobs, "crosscheck", presets, **kwargs)
 
 
 def add_parser(program_sub) -> None:
@@ -113,9 +101,8 @@ def add_parser(program_sub) -> None:
 
 
 def _crosscheck_cmd(args) -> int:
-    names = [p.name for p in Library.default().programs] if args.names == ["all"] else args.names
     faults = 0
-    for row in crosschecks(names, args.jobs, args.presets):
+    for row in crosschecks(program_names(args.names), args.jobs, args.presets):
         print(json.dumps(row), flush=True)
         faults += bool(row["faults"])
     return int(faults > 0)

@@ -12,9 +12,9 @@ from dataclasses import dataclass, field, asdict
 from typing import Any, Mapping, Sequence
 
 import numpy as np
+from pyvmancer.const import PARAM_MAX
 
 PARAM_COUNT = 12
-PARAM_MAX = 1023
 BOOL_THRESHOLD = 512
 
 

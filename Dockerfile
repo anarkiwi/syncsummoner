@@ -80,7 +80,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml README.md LICENSE ./
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir \
-        black pylint pytest pytest-cov pytest-xdist pytest-timeout import-linter \
+        black pylint pytest pytest-cov pytest-xdist pytest-timeout import-linter "pysayme>=0.8.2" \
     && /venv/bin/pip install --no-cache-dir \
         "numpy>=1.24" "scipy>=1.11" "opencv-python-headless>=4.9" "scikit-image>=0.22" \
         "pyyaml>=6.0" "pyarrow>=15.0" "librosa>=0.10" "soundfile>=0.12" "tqdm>=4.66" "threadpoolctl>=3.1" "linuxpy>=0.25" \
@@ -115,7 +115,8 @@ COPY . .
 RUN /venv/bin/pip install --no-deps -e . \
     && /venv/bin/black --check . \
     && /venv/bin/pylint syncsummoner tests tools \
-    && /venv/bin/lint-imports
+    && /venv/bin/lint-imports \
+    && /venv/bin/pysayme check --behaviour
 
 FROM deps-full AS test
 COPY . .

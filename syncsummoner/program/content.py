@@ -91,7 +91,7 @@ def bitstream_digest(package: Package, timing: str) -> str:
     found = selected(package, timing)
     if not found:
         raise ContentError(f"{package.config.name} carries no bitstream for {timing}")
-    return _digest({int(kind): hashlib.sha256(data).hexdigest() for kind, data in sorted(found.items())})
+    return json_digest({int(kind): hashlib.sha256(data).hexdigest() for kind, data in sorted(found.items())})
 
 
 def declaration(config: ProgramConfig) -> dict[str, Any]:
@@ -111,14 +111,14 @@ def declaration(config: ProgramConfig) -> dict[str, Any]:
 
 def declaration_digest(config: ProgramConfig) -> str:
     """Digest of :func:`declaration`."""
-    return _digest(declaration(config))
+    return json_digest(declaration(config))
 
 
 def content_digest(package: Package, *, timing: str) -> str:
     """Digest of the bitstreams loaded at ``timing`` and the declaration that forms their register words."""
     key = (package.digest, timing.lower())
     if key not in _KNOWN:
-        _KNOWN[key] = _digest(
+        _KNOWN[key] = json_digest(
             {
                 "bitstreams": bitstream_digest(package, timing),
                 "declaration": declaration_digest(package.config),
@@ -127,7 +127,8 @@ def content_digest(package: Package, *, timing: str) -> str:
     return _KNOWN[key]
 
 
-def _digest(blob: Any) -> str:
+def json_digest(blob: Any) -> str:
+    """Short SHA-256 of a JSON-able value, keys sorted and separators compact."""
     text = json.dumps(blob, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:_DIGEST_CHARS]
 

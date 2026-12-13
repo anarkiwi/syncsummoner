@@ -67,15 +67,21 @@ def test_the_miter_equals_the_conditions_on_every_tie_set(d):
         assert exact.carries([ties]) == [expected], ties
 
 
+def s_live_by(top, control):
+    """The exact solver of ``top``, and whether S is live with ``control`` held at 0 and at 1."""
+    exact = sat.Exact(observe.Circuit.read(top, "top"))
+    return exact, [exact.live({control: v}, [S]) for v in (0, 1)]
+
+
 def test_a_select_whose_arms_agree_is_dead_where_the_ternary_simulator_calls_it_live():
-    exact = sat.Exact(observe.Circuit.read(ALIAS, "top"))
-    assert exact.live({B: 0}, [S]) == [False] and exact.live({B: 1}, [S]) == [True]
+    exact, live = s_live_by(ALIAS, B)
+    assert live == [[False], [True]]
     assert exact._screen([{B: 0}], [[f"c{S}"]])[0].tolist() == [True]
 
 
 def test_a_paged_control_is_live_only_while_its_page_is_free():
-    exact = sat.Exact(observe.Circuit.read(PAGED, "top"))
-    assert exact.live({G: 0}, [S]) == [False] and exact.live({G: 1}, [S]) == [False]
+    exact, live = s_live_by(PAGED, G)
+    assert live == [[False], [False]]
     assert exact.live({}, [S]) == [True], "a free control is never settled on"
 
 

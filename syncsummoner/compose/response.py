@@ -16,6 +16,7 @@ import numpy as np
 from scipy.stats import norm, wilcoxon
 
 from syncsummoner.compose import evidence as ev
+from syncsummoner.aesthetics.survival import critical_z
 from syncsummoner.compose import matched
 
 __all__ = ["MEASURED", "POOLED", "Response", "differences", "response", "steps_of", "take_scores"]
@@ -182,7 +183,7 @@ def response(
             if np.count_nonzero(d):
                 steps[r, k] = d.size
                 z[r, k] = float(norm.isf(wilcoxon(d).pvalue / 2))
-    return Response(program, params, z, steps, matched.critical(len(rows)), tuple(takes), str(source))
+    return Response(program, params, z, steps, critical_z(len(rows)), tuple(takes), str(source))
 
 
 def take_scores(judged: Any, start: Sequence[int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

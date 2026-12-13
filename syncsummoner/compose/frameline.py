@@ -139,6 +139,11 @@ class Polygon:
         return float(best[0]), float(best[1])
 
 
+def periods_since(t_ns: float | np.ndarray, origin: float, period: float) -> np.ndarray:
+    """Frame periods, fractional, from ``origin`` to each time."""
+    return (np.asarray(t_ns, dtype=np.float64) - origin) / period
+
+
 def _inside(v: np.ndarray, x: np.ndarray) -> bool:
     d = np.roll(v, -1, axis=0) - v
     cross = d[:, 0] * (x[1] - v[:, 1]) - d[:, 1] * (x[0] - v[:, 0])
@@ -172,7 +177,7 @@ class Line:
 
     def frame_of(self, t_ns: np.ndarray) -> np.ndarray:
         """The frame each time falls in."""
-        return np.floor((np.asarray(t_ns, dtype=np.float64) - self.origin) / self.period).astype(np.int64)
+        return np.floor(periods_since(t_ns, self.origin, self.period)).astype(np.int64)
 
     def margin(self, t_ns: np.ndarray) -> np.ndarray:
         """How far each time lies from the nearest boundary any admitted line puts there.
@@ -180,7 +185,7 @@ class Line:
         Zero where a boundary may fall on it, so the frame it shows is uncertain.
         """
         t = np.asarray(t_ns, dtype=np.float64)
-        lo, hi = self.polygon.at(np.rint((t - self.origin) / self.period))
+        lo, hi = self.polygon.at(np.rint(periods_since(t, self.origin, self.period)))
         return np.maximum(np.maximum(lo - t, t - hi), 0.0)
 
 

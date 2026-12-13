@@ -36,12 +36,17 @@ class LevelStats:
     colourfulness: float
 
 
+def as_rgb(frames: np.ndarray, ndim: int, expected: str, *, nonempty: bool = False) -> np.ndarray:
+    """Coerce RGB input of ``ndim`` axes to float32, or raise naming the ``expected`` shape."""
+    arr = np.asarray(frames, dtype=np.float32)
+    if arr.ndim != ndim or arr.shape[-1] != 3 or (nonempty and arr.shape[0] == 0):
+        raise ValueError(f"expected {expected}, got shape {arr.shape}")
+    return arr
+
+
 def as_frame(frame: np.ndarray) -> np.ndarray:
     """Validate and coerce a boundary frame to ``(H, W, 3) float32`` RGB."""
-    arr = np.asarray(frame, dtype=np.float32)
-    if arr.ndim != 3 or arr.shape[2] != 3:
-        raise ValueError(f"expected an (H, W, 3) RGB frame, got shape {arr.shape}")
-    return arr
+    return as_rgb(frame, 3, "an (H, W, 3) RGB frame")
 
 
 def luma(frame: np.ndarray) -> np.ndarray:
@@ -74,12 +79,20 @@ def downscale(frame: np.ndarray, *, max_width: int | None = None, max_side: int 
     the small frame; INTER_AREA is the resampling that preserves an area fraction.
     """
     height, width = frame.shape[:2]
-    scale = min(
-        max_width / width if max_width else 1.0,
-        max_side / max(height, width) if max_side else 1.0,
+    return area_resize(
+        frame,
+        min(
+            max_width / width if max_width else 1.0,
+            max_side / max(height, width) if max_side else 1.0,
+        ),
     )
+
+
+def area_resize(frame: np.ndarray, scale: float) -> np.ndarray:
+    """Area-average a frame by ``scale``, each side at least one pixel; the frame itself at 1 or more."""
     if scale >= 1.0:
         return frame
+    height, width = frame.shape[:2]
     size = (max(1, round(width * scale)), max(1, round(height * scale)))
     return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
 

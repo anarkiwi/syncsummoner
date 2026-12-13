@@ -14,7 +14,9 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from syncsummoner.compose.matched import Regime, critical, fisher_z, frame_change, matched_change, tail_p
+from syncsummoner.aesthetics.survival import critical_z as critical
+from syncsummoner.compose import frameline
+from syncsummoner.compose.matched import Regime, fisher_z, frame_change, matched_change, tail_p
 from syncsummoner.device.wire import Received
 from syncsummoner.program.predict import DEAD, LIVE, NOOP, UNCHANGED
 
@@ -51,7 +53,7 @@ class FrameTimes:
 
     def frame_of(self, t_ns: float | np.ndarray) -> np.ndarray:
         """The frame whose start lies nearest ``t_ns``."""
-        return np.rint((np.asarray(t_ns, dtype=np.float64) - self.origin) / self.period).astype(np.int64)
+        return np.rint(frameline.periods_since(t_ns, self.origin, self.period)).astype(np.int64)
 
 
 def frame_times(found: Any) -> FrameTimes:

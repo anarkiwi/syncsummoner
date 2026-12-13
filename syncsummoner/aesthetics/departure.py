@@ -8,10 +8,12 @@ lightness span; intensity is the larger. Blank and static are P.910 SI and TI un
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from itertools import pairwise
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
 from skimage.color import deltaE_ciede2000, rgb2lab  # pylint: disable=no-name-in-module  ; lazily loaded
+from skimage.util import img_as_float32 as _unit
 
 from syncsummoner.aesthetics.levels import LUMA_709
 from syncsummoner.aesthetics.safety import flash_risk
@@ -31,12 +33,6 @@ K1, K2 = 0.01, 0.03
 WINDOW_SIGMA, WINDOW_RADIUS = 1.5, 5
 #: CIEDE2000 between black and white: the lightness span of CIELAB.
 DELTA_E_SPAN = 100.0
-
-
-def _unit(frames: np.ndarray) -> np.ndarray:
-    """A frame stack in float32 unit range, 8-bit input scaled."""
-    arr = np.asarray(frames)
-    return arr.astype(np.float32) / np.float32(255.0) if arr.dtype == np.uint8 else arr.astype(np.float32)
 
 
 def _luma(frames: np.ndarray) -> np.ndarray:
@@ -130,7 +126,7 @@ def effect(source: np.ndarray, output: np.ndarray, *, fps: float) -> Effect:
     lx, ly = _luma(x), _luma(y)
     si = [float(np.mean([spatial_information(f) for f in frames])) for frames in (lx, ly)]
     if x.shape[0] > 1:
-        ti = [float(np.mean([temporal_information(a, b) for a, b in zip(f[:-1], f[1:])])) for f in (lx, ly)]
+        ti = [float(np.mean([temporal_information(a, b) for a, b in pairwise(f)])) for f in (lx, ly)]
     else:
         ti = [float("nan"), float("nan")]
     risk = flash_risk(y, fps=fps)

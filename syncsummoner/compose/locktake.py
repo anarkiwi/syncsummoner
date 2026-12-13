@@ -17,7 +17,7 @@ import numpy as np
 from syncsummoner.compose import evidence as ev
 from syncsummoner.compose import frameline
 from syncsummoner.compose.lock import capture_times, changes
-from syncsummoner.device.profile import PARAM_MAX
+from syncsummoner.device.session import to_device as to_units
 from syncsummoner.device import wire as W
 from syncsummoner.probe import decoded
 from syncsummoner.progress import LOG
@@ -166,15 +166,6 @@ def initial_state(working: Mapping[int, Any], plan: np.ndarray) -> dict[int, int
     for row in plan[plan["target"] <= 0]:
         state[int(row["param"])] = int(row["value"])
     return state
-
-
-def to_units(value: Any) -> int:
-    """A working-point value in device units."""
-    if isinstance(value, (bool, np.bool_)):
-        return PARAM_MAX if value else 0
-    if isinstance(value, (float, np.floating)):
-        return int(np.clip(round(float(value) * PARAM_MAX), 0, PARAM_MAX))
-    return int(np.clip(int(value), 0, PARAM_MAX))
 
 
 def boot_count(shell: Any) -> int:
