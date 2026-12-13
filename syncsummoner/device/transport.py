@@ -295,11 +295,20 @@ class Transport:
         The firmware rebuilds an author's index when a load switches author, and a load of a name whose
         author is not active searches every author's folder instead; either can outlast a lead-in.
         """
-        author, slash, plain = name.partition("/")
-        if not slash:
-            author, plain = DEFAULT_AUTHOR, name
-        if (slash or self._has_authors()) and self._needs_enumerate(author, plain):
+        author, plain, slash = self._split(name)
+        if self._unenumerated(author, plain, slash):
             self._shell.enumerate_author(author, self._shell.watch(f"enumerating {author}"))
+
+    @staticmethod
+    def _split(name: str) -> tuple[str, str, bool]:
+        """``author/Name`` as its author and plain name, the default author's for a bare name, and whether
+        the author was named."""
+        author, slash, plain = name.partition("/")
+        return (author, plain, True) if slash else (DEFAULT_AUTHOR, name, False)
+
+    def _unenumerated(self, author: str, plain: str, named: bool) -> bool:
+        """Whether loading ``plain`` needs ``author``'s index rebuilt first."""
+        return (named or self._has_authors()) and self._needs_enumerate(author, plain)
 
     def load_program(self, name: str, hold: Callable[[], ContextManager[Any]] | None = None) -> None:
         """Load ``Name`` or ``author/Name``, returning once the device runs it with its CC map assigned.
@@ -309,12 +318,10 @@ class Transport:
         link a hold takes down, so the run, ``program info`` and the CC map are
         awaited on liveness after ``hold`` has restored it, never inside it.
         """
-        author, slash, plain = name.partition("/")
-        if not slash:
-            author, plain = DEFAULT_AUTHOR, name
+        author, plain, slash = self._split(name)
         shell, device = self._shell, self._device
         reply = shell.watch(f"loading {name}")
-        if (slash or self._has_authors()) and self._needs_enumerate(author, plain):
+        if self._unenumerated(author, plain, slash):
             shell.enumerate_author(author, reply)
         self._loaded = None
         with self._holding(name, hold) if hold is not None else nullcontext():

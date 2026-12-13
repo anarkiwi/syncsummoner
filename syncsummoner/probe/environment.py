@@ -7,7 +7,6 @@ to give the same picture share a class, and archives are keyed on the class
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from syncsummoner.probe.store import atomic_write
+from syncsummoner.program.content import json_digest
 
 __all__ = [
     "REGISTRY_ENV",
@@ -58,8 +58,7 @@ def stable_settings(entries: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]
 
 def settings_digest(entries: Iterable[Mapping[str, Any]]) -> str:
     """Digest of a settings export's entries (``{"k", "t", "v"}``), volatile keys dropped."""
-    blob = json.dumps(stable_settings(entries), sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+    return json_digest(stable_settings(entries))
 
 
 @dataclass(frozen=True)

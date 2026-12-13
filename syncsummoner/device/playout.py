@@ -64,11 +64,15 @@ NONE = int(np.iinfo(np.int64).min)
 
 def file_digest(path: str | Path, chunk: int = 1 << 22) -> str:
     """SHA-256 of a file, read in chunks."""
-    digest = hashlib.sha256()
+    return digest_into(hashlib.sha256(), path, chunk).hexdigest()
+
+
+def digest_into(digest: Any, path: str | Path, chunk: int) -> Any:
+    """``digest`` updated with a file's bytes, read ``chunk`` at a time."""
     with open(path, "rb") as handle:
         while block := handle.read(chunk):
             digest.update(block)
-    return digest.hexdigest()
+    return digest
 
 
 class PlayoutError(RuntimeError):
@@ -274,6 +278,11 @@ class Playout:
         self._runner = ssh_runner(host, timeout=ssh_timeout_s) if runner is None else runner
         self._stream = ssh_stream(host) if stream is None else stream
 
+    def _count(self, command: str, otherwise: int | None) -> int | None:
+        """The whole number ``command`` prints on the Pi, or ``otherwise`` when it prints none."""
+        out = str(self._runner(command) or "").strip()
+        return int(out) if out.isdigit() else otherwise
+
     @property
     def frame_bytes(self) -> int:
         """Size of one displayed frame."""
@@ -348,8 +357,7 @@ class KmsPlayer(Playout):
 
     def pid(self) -> int | None:
         """Pid in the pidfile, or None when none is recorded."""
-        out = str(self._runner(f"cat {self.pid_path} 2>/dev/null || true") or "").strip()
-        return int(out) if out.isdigit() else None
+        return self._count(f"cat {self.pid_path} 2>/dev/null || true", None)
 
     def _alive(self, pid: int) -> bool:
         """Liveness by signal 0, which names one process and cannot match another."""
@@ -560,8 +568,7 @@ class LoopPlayer(KmsPlayer):
 
     def frame_count(self) -> int:
         """How many loop frames are currently uploaded."""
-        out = str(self._runner(f"ls {self.frames_dir}/frame.* 2>/dev/null | wc -l") or "").strip()
-        return int(out) if out.isdigit() else 0
+        return self._count(f"ls {self.frames_dir}/frame.* 2>/dev/null | wc -l", 0)
 
     def source_args(self) -> str:
         """Cycle the uploaded frames."""

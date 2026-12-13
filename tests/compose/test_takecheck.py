@@ -4,6 +4,7 @@
 
 import shutil
 from dataclasses import astuple
+from itertools import pairwise
 import subprocess
 
 import numpy as np
@@ -191,7 +192,7 @@ def test_a_cover_reaching_a_cut_edge_off_the_frame_grid_leaves_no_sliver():
     kept = aesthetics.Survival(10, 1.0, 1.0, 1.0, 1.0, 0.9, 0, 5.0)
 
     def bars(dead):
-        return [T.Verdict(a / FPS, b / FPS, kept, dead(a)) for a, b in zip(edges[:-1], edges[1:])]
+        return [T.Verdict(a / FPS, b / FPS, kept, dead(a)) for a, b in pairwise(edges)]
 
     verdicts = {"a": bars(lambda _a: None), "b": bars(lambda _a: T.Fault.FROZEN), "c": bars(lambda _a: None)}
     cuts, spans = T.cover(plan, verdicts)

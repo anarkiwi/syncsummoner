@@ -13,6 +13,7 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 
 from syncsummoner.progress import LOG, track
+from syncsummoner.program.gates import apply_moves
 from syncsummoner.program.hdl import cpus
 from syncsummoner.compose.vocabulary import Automation
 
@@ -51,7 +52,7 @@ def gate_automation(auto: Automation, start: np.ndarray, live: Live, revive: Rev
     for t, p, v in zip(auto.times.tolist(), auto.indices.tolist(), auto.values.tolist()):
         if state[p - 1] != v and not live(state, p):
             moves = next(
-                (m for m in revive(state, p) if live(_moved(state, m), p)),
+                (m for m in revive(state, p) if live(apply_moves(state, m), p)),
                 None,
             )
             if moves is None:
@@ -71,13 +72,6 @@ def gate_automation(auto: Automation, start: np.ndarray, live: Live, revive: Rev
         np.asarray(times, np.float64), np.asarray(params, np.int32), np.asarray(values, np.int32)
     )
     return Gated(out, paired, refused, state)
-
-
-def _moved(state: np.ndarray, moves: Sequence[tuple[int, int]]) -> np.ndarray:
-    out = state.copy()
-    for g, w in moves:
-        out[g - 1] = w
-    return out
 
 
 @dataclass

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.signal import correlate, correlation_lags
+from scipy.stats import zscore
 
 
 @dataclass(frozen=True)
@@ -29,9 +30,8 @@ def _resample(series: np.ndarray, *, src_fps: float, dst_fps: float) -> np.ndarr
 
 
 def _standardize(arr: np.ndarray) -> np.ndarray:
-    centred = arr - arr.mean()
-    scale = float(np.sqrt(np.mean(np.square(centred))))
-    return centred / scale if scale > 0.0 else centred
+    """Zero mean, unit variance; a series with no variance standardizes to zeros."""
+    return np.nan_to_num(zscore(arr), nan=0.0)
 
 
 def av_correlation(

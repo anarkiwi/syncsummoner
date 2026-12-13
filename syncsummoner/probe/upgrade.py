@@ -17,7 +17,7 @@ from syncsummoner.probe.archive import FrameArchive
 from syncsummoner.probe.environment import Registry
 from syncsummoner.probe.keying import library_of
 from syncsummoner.probe.store import ProgramKey, atomic_write
-from syncsummoner.program.content import ContentError, resolve, supports
+from syncsummoner.program.content import ContentError, counts, resolve, supports
 from syncsummoner.program.library import Library
 from syncsummoner.progress import LOG, track
 
@@ -93,10 +93,7 @@ def _plan_cmd(args: argparse.Namespace) -> int:
     if args.out:
         text = program_list(rows)
         atomic_write(Path(args.out), lambda tmp: tmp.write_text(text, encoding="utf-8"))
-    tally: dict[str, int] = {}
-    for r in rows:
-        tally[r["status"]] = tally.get(r["status"], 0) + 1
-    LOG.info("class %s at %s: %s", args.class_id, args.format, json.dumps(tally))
+    LOG.info("class %s at %s: %s", args.class_id, args.format, json.dumps(counts(rows)))
     return 0
 
 

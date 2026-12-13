@@ -84,7 +84,8 @@ def follow_z(r: float, n_eff: float) -> float:
     return float(math.atanh(float(np.clip(r, -1.0 + 1e-12, 1.0 - 1e-12))) * math.sqrt(n_eff - 3.0))
 
 
-def _pearson(x: np.ndarray, y: np.ndarray) -> float:
+def pearson(x: np.ndarray, y: np.ndarray) -> float:
+    """Pearson correlation of two series, zero where either carries no variance."""
     dx, dy = x - x.mean(), y - y.mean()
     den = math.sqrt(float(dx @ dx) * float(dy @ dy))
     return float(dx @ dy / den) if den > 0 else 0.0
@@ -166,7 +167,7 @@ def survival_stats(
         o_si, o_ti = (v[lead:] for v in series[2:])
         both = np.isfinite(s_si) & np.isfinite(o_si)
         moved = np.isfinite(s_ti) & np.isfinite(o_ti)
-        r = _pearson(s_ti[moved], o_ti[moved]) if moved.sum() > 2 else 0.0
+        r = pearson(s_ti[moved], o_ti[moved]) if moved.sum() > 2 else 0.0
         z = follow_z(r, effective_samples(s_ti[moved], o_ti[moved])) if moved.sum() > 2 else 0.0
         found = Survival(
             frames=int(moved.sum()),

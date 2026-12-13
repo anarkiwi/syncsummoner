@@ -17,7 +17,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Self, Sequence
 
 import numpy as np
 
@@ -341,13 +341,33 @@ class Asked:
     done: threading.Event = field(default_factory=threading.Event)
 
 
-class Poller:
+class _Looping:
+    """Runs ``_loop`` on a daemon thread of its own, named :attr:`thread_name`, until ``_stop`` is set."""
+
+    thread_name = "loop"
+    _stop: threading.Event
+    _thread: threading.Thread | None
+
+    def _loop(self) -> None:
+        raise NotImplementedError
+
+    def start(self) -> Self:
+        """Begin on a thread of its own."""
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name=self.thread_name, daemon=True)
+        self._thread.start()
+        return self
+
+
+class Poller(_Looping):
     """Polls ``field_count`` and ``modulation status`` in turn from one thread, the shell's only client.
 
     One command is ever in flight, so the device never holds more than one queued line, and every
     readback lies between the frame ticks read either side of it (docs/evidence.md).
     :meth:`ask` runs another command between polls; monitor lines are stamped with the reply they came in on.
     """
+
+    thread_name = "poller"
 
     def __init__(
         self,
@@ -468,13 +488,6 @@ class Poller:
         item.done.wait(timeout_s)
         return item
 
-    def start(self) -> "Poller":
-        """Begin polling on a thread of its own."""
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="poller", daemon=True)
-        self._thread.start()
-        return self
-
     def stop(self) -> None:
         """Stop polling and wait for the thread; anything still asked for is run first."""
         self._stop.set()
@@ -497,7 +510,7 @@ class Poller:
         }
 
 
-class Sender:
+class Sender(_Looping):
     """Writes CCs from a thread of its own as their frames come up, recording each with its floor.
 
     ``write(param, value)`` puts one parameter on the wire and returns the value it encoded. ``floor()``
@@ -507,6 +520,8 @@ class Sender:
     flight: each waits for its messages, ``encode(param, value)``, to come back, and an overdue one is
     written once more, the copy's row listed in :meth:`resent`.
     """
+
+    thread_name = "sender"
 
     def __init__(
         self,
@@ -572,13 +587,6 @@ class Sender:
         for row in rows:
             self._queue.put(tuple(int(v) for v in row))
             self.queued += 1
-
-    def start(self) -> "Sender":
-        """Begin sending on a thread of its own."""
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="sender", daemon=True)
-        self._thread.start()
-        return self
 
     def drain(self, *, timeout_s: float, poll_s: float = 0.01) -> bool:
         """Wait until every queued row is sent; False if ``timeout_s`` passed first."""

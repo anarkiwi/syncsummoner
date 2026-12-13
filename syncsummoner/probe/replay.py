@@ -9,7 +9,6 @@ are also scored on what they kept of the clip frames their captures show.
 from __future__ import annotations
 
 import importlib
-import json
 import multiprocessing
 import os
 from contextlib import closing, contextmanager
@@ -44,7 +43,7 @@ from syncsummoner.probe.harvest import HarvestConfig, stimulus_loop
 from syncsummoner.probe.names import archived_specs
 from syncsummoner.probe.patterns import read_timecode
 from syncsummoner.probe.runner import ANALYSIS_WIDTH, measurement
-from syncsummoner.probe.store import slug
+from syncsummoner.probe.store import held_record, slug
 from syncsummoner.progress import LOG, track
 
 __all__ = [
@@ -219,12 +218,12 @@ def select_shift(pooled: np.ndarray) -> dict:
 
     A difference of two unit z scores has twice their variance; the bound is Bonferroni over the shifts.
     """
-    from syncsummoner.compose.matched import critical  # pylint: disable=import-outside-toplevel
+    from syncsummoner.aesthetics.survival import critical_z  # pylint: disable=import-outside-toplevel
 
     best = int(np.argmax(pooled))
     others = np.delete(pooled, best)
     margin = float(np.min(pooled[best] - others) / np.sqrt(2.0)) if others.size else float("inf")
-    bound = critical(pooled.size)
+    bound = critical_z(pooled.size)
     return {
         "pooled_z": [float(z) for z in pooled],
         "shift": best if margin > bound else None,
@@ -332,10 +331,7 @@ def hold_settle(meta: dict[str, Any], program: str, holds: str | Path | None) ->
         raise FileNotFoundError(
             f"{program}: a footage archive settles by its hold record, and {path} is missing"
         )
-    held = json.loads(path.read_text(encoding="utf-8"))
-    if held["program"] != program:
-        raise ValueError(f"{path} measured {held['program']}, not {program}")
-    return int(held["settle"])
+    return int(held_record(path, program)["settle"])
 
 
 def replay_program(

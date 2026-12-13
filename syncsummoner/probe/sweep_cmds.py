@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from syncsummoner.probe import keying
+from syncsummoner.probe.store import held_record
 from syncsummoner.progress import LOG
 
 
@@ -320,14 +321,6 @@ def _restagger_cmd(args: argparse.Namespace) -> int:
         write_plan(path, [restaggered(c) for c in chunks], **said)
         LOG.info("%s: %d takes restaggered, the original kept as %s", path, len(chunks), kept.name)
     return 0
-
-
-def held_record(hold: str | Path, program: str) -> dict:
-    """A ``probe hold`` record, refused when it measured another program."""
-    held = json.loads(Path(hold).read_text(encoding="utf-8"))
-    if held["program"] != program:
-        raise ValueError(f"{hold} measured {held['program']}, not {program}")
-    return held
 
 
 def settled_by(

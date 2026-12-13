@@ -92,7 +92,8 @@ def intervals(ok: np.ndarray) -> list[tuple[int, int]]:
     return [(int(a), int(b) - 1) for a, b in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1))]
 
 
-def _apply(state: np.ndarray, moves: Iterable[tuple[int, int]]) -> np.ndarray:
+def apply_moves(state: np.ndarray, moves: Iterable[tuple[int, int]]) -> np.ndarray:
+    """``state`` as int64 with each ``(gate, value)`` move made, gates 1-based, ``state`` left as it was."""
     out = np.asarray(state, dtype=np.int64).copy()
     for gate, value in moves:
         out[gate - 1] = value
@@ -341,12 +342,12 @@ class Gating:
 
     def _complete(self, state: np.ndarray, p: int, qs: Sequence[int], picks: tuple) -> list[Revival]:
         """The revival through ``qs`` with the first gates held at the class indices ``picks``."""
-        moved = _apply(state, ((g, self._classes[g][1][j]) for g, j in zip(qs, picks)))
+        moved = apply_moves(state, ((g, self._classes[g][1][j]) for g, j in zip(qs, picks)))
         gate = qs[len(picks)]
         groups, reps = self._classes[gate]
         if len(picks) < len(qs) - 1:
             rest = qs[len(picks) + 1 :]
-            nexts = [_apply(moved, [(gate, v)]) for v in reps]
+            nexts = [apply_moves(moved, [(gate, v)]) for v in reps]
             ties = [self.m.ties(s, self.timing, [p, *rest]) for s in nexts]
             maybe = self.m.exact.screen(ties, declared.field(p).flat)
             for j in track(np.flatnonzero(maybe).tolist(), desc=f"P{p} by P{gate}", unit="setting"):
@@ -355,7 +356,7 @@ class Gating:
                     if found:
                         return found
             return []
-        ok = self._alive([_apply(moved, [(gate, v)]) for v in reps], p, ())
+        ok = self._alive([apply_moves(moved, [(gate, v)]) for v in reps], p, ())
         full = np.zeros(VALUE_MAX + 1, dtype=bool)
         for g, hit in zip(groups, ok):
             full[g] = hit
@@ -382,7 +383,7 @@ class Gating:
         gate, rest = gates[0], list(gates[1:])
         groups = classes(self.m.decl(gate), self.read[gate])
         reps = [int(g[len(g) // 2]) for g in groups]
-        moved = [_apply(state, [(gate, v)]) for v in reps]
+        moved = [apply_moves(state, [(gate, v)]) for v in reps]
         hits = [bool(r[param]) for r in self.m.reach_many(moved, [param, *rest], self.timing)]
         if not rest:
             ok = np.zeros(VALUE_MAX + 1, dtype=bool)
@@ -394,7 +395,7 @@ class Gating:
             lo, hi = max(spans, key=lambda s: s[1] - s[0])
             return [Revival(param, ((gate, (lo + hi) // 2),), tuple(spans))]
         for v, hit in zip(reps, hits):
-            deeper = self.scan(_apply(state, [(gate, v)]), param, rest) if hit else []
+            deeper = self.scan(apply_moves(state, [(gate, v)]), param, rest) if hit else []
             if deeper:
                 return [Revival(param, ((gate, v), *deeper[0].moves))]
         return []
@@ -444,7 +445,7 @@ class Cover:
             for p in self.stepped.get(i, []):
                 for v in tour(self.schedule(i, p), int(base[p - 1])):
                     if int(v) != int(prev[p - 1]):
-                        out.append((prev, _apply(prev, [(p, int(v))])))
+                        out.append((prev, apply_moves(prev, [(p, int(v))])))
                         prev = out[-1][1]
                 if not np.array_equal(prev, base):
                     out.append((prev, base))
@@ -583,7 +584,7 @@ def cover(m: ProgramModel, reference: np.ndarray | None = None, *, gating: Gatin
         here = {p: g.revivals(states[i], st) for p, st in sts.items() if st.state != LIVE}
         for r in (r for rs in here.values() for r in rs):
             gates = {gate for gate, _ in r.moves}
-            nxt = _apply(states[i], r.moves)
+            nxt = apply_moves(states[i], r.moves)
             if not gates & moved[i] and g.key(nxt) not in seen:
                 seen.add(g.key(nxt))
                 states.append(nxt)

@@ -16,7 +16,7 @@ from syncsummoner.device.recorder import BlankTakeError, InputRouteError, TakeRe
 from syncsummoner.device.session import Session
 from syncsummoner.device.transport import ProgramInfo
 from syncsummoner.probe import harvest as H
-from syncsummoner.probe.archive import CODEFRAMES, GAP, same_stimulus
+from syncsummoner.probe.archive import CODEFRAMES, GAP, FrameArchive, same_stimulus
 from syncsummoner.probe.store import KeyKind, ProgramKey, slug
 from tests import transmitter as tx
 from tests.device.conftest import COLORBARS_DECLARED, COLORBARS_INFO, FakeClock, FakeTransport, Readback
@@ -200,9 +200,7 @@ class Archive:
     def paths(self, program):
         return tuple(self.directory / f"{slug(program)}{suffix}" for suffix in (".mkv", ".parquet", ".json"))
 
-    def scratch(self, program):
-        self.directory.mkdir(parents=True, exist_ok=True)
-        return self.directory / f"{slug(program)}.scratch.mkv"
+    scratch = FrameArchive.scratch
 
     def commit(
         self,
@@ -690,18 +688,18 @@ def test_harvest_records_nothing_until_the_transmitter_is_back(tmp_path, monkeyp
     assert recorder.polls[0] == 5, "the probe waited for the fifth poll, the first to see the transmitter"
 
 
+class FailingAlpha(Sess):
+    """Session that cannot load the first program, Alpha."""
+
+    def load_program(self, name, *, park=True, link=None):
+        super().load_program(name, park=park, link=link)
+        if name == "Alpha":
+            raise RuntimeError("that one is broken")
+
+
 def test_a_failure_with_a_live_canary_carries_on(tmp_path):
     """One broken program on a healthy rig must not stop the run."""
-
-    class Failing(Sess):
-        """Session that cannot load one particular program."""
-
-        def load_program(self, name, *, park=True, link=None):
-            super().load_program(name, park=park, link=link)
-            if name == "Alpha":
-                raise RuntimeError("that one is broken")
-
-    report = run(Archive(tmp_path), session_factory=Failing)
+    report = run(Archive(tmp_path), session_factory=FailingAlpha)
     assert not report.stopped and [r.program for r in report.results] == ["Alpha", "Beta"]
     assert report.failures and report.results[1].frames == PER_PROGRAM
 
@@ -788,16 +786,7 @@ def test_the_summary_lists_each_failed_program_with_its_error_and_the_fault(tmp_
 def test_a_failure_on_a_dark_rig_stops_the_run(tmp_path, monkeypatch):
     """A raising program on a faulted rig must be diagnosed, not repeated 49 times."""
     blind(monkeypatch, canary=False)
-
-    class Failing(Sess):
-        """Session that cannot load the first program."""
-
-        def load_program(self, name, *, park=True, link=None):
-            super().load_program(name, park=park, link=link)
-            if name == "Alpha":
-                raise RuntimeError("that one is broken")
-
-    report = run(Archive(tmp_path), session_factory=Failing)
+    report = run(Archive(tmp_path), session_factory=FailingAlpha)
     assert report.blacked and not report.gone, "a dark rig is not a device gone from USB"
     assert [r.program for r in report.results] == ["Alpha"], "it stopped rather than trying the rest"
 

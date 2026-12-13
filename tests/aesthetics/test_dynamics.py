@@ -46,18 +46,17 @@ def test_harmonic_rich_waveforms_stay_periodic():
         assert analyze_dynamics(series, fps=FPS).stability is StabilityClass.PERIODIC
 
 
-def test_incommensurate_pair_is_quasiperiodic():
-    """Two tones at an irrational ratio, resolvable at this length, are quasiperiodic."""
+@pytest.mark.parametrize(
+    "f1, f2, want",
+    [(0.1, 0.1618, StabilityClass.QUASIPERIODIC), (0.125, 0.1875, StabilityClass.PERIODIC)],
+    ids=["incommensurate", "locked-3-2"],
+)
+def test_a_pair_of_tones_is_quasiperiodic_unless_their_ratio_locks(f1, f2, want):
+    """Two tones at an irrational ratio, resolvable at this length, are quasiperiodic; a simple 3:2
+    frequency ratio is a lock, not a detuning."""
     t = np.arange(512)
-    series = np.sin(2.0 * np.pi * t * 0.1) + np.sin(2.0 * np.pi * t * 0.1618)
-    assert analyze_dynamics(series, fps=FPS).stability is StabilityClass.QUASIPERIODIC
-
-
-def test_locked_pair_is_periodic():
-    """A simple 3:2 frequency ratio is a lock, not a detuning."""
-    t = np.arange(512)
-    series = np.sin(2.0 * np.pi * t * 0.125) + np.sin(2.0 * np.pi * t * 0.1875)
-    assert analyze_dynamics(series, fps=FPS).stability is StabilityClass.PERIODIC
+    series = np.sin(2.0 * np.pi * t * f1) + np.sin(2.0 * np.pi * t * f2)
+    assert analyze_dynamics(series, fps=FPS).stability is want
 
 
 @pytest.mark.parametrize("name", ["white", "brown", "logistic", "ramp"])

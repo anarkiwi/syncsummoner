@@ -9,6 +9,7 @@ import pytest
 from syncsummoner.device import playout
 from syncsummoner.device.profile import ProgramStyle
 from syncsummoner.probe import codeframes as cf
+from tests.probe import assert_unit_rgb
 
 WIDTH, HEIGHT, COUNT = 160, 128, 16
 REPEATS = 2
@@ -112,10 +113,7 @@ def captured(loop, transform, repeats=REPEATS):
 def test_frame_contract(loop):
     """Frame contract."""
     for index in range(loop.count):
-        frame = loop.frame(index)
-        assert frame.shape == (HEIGHT, WIDTH, 3)
-        assert frame.dtype == np.float32
-        assert 0.0 <= frame.min() and frame.max() <= 1.0
+        assert_unit_rgb(loop.frame(index), HEIGHT, WIDTH)
 
 
 def test_frames_clear_of_clipping(loop):
@@ -169,12 +167,18 @@ def test_zoom_recovered(loop):
     assert abs(np.degrees(report.image_rotation)) < 2.0
 
 
-def test_rotation_recovered_and_separated_from_hue(loop):
-    """Rotation recovered and separated from hue."""
-    report = cf.analyse(captured(loop, TRANSFORMS["rotate"][0]), loop)
+@pytest.mark.parametrize(
+    "transform, hue, hue_tol, scale",
+    [("rotate", 0.0, 2.0, 1.0), ("rotate_and_tint", HUE_DEG, 3.0, None)],
+    ids=["rotation-separated-from-hue", "both-residuals-together"],
+)
+def test_rotation_recovered_with_whatever_hue_rotation_rides_on_it(loop, transform, hue, hue_tol, scale):
+    """Rotation recovered and separated from hue, or recovered together with a hue rotation."""
+    report = cf.analyse(captured(loop, TRANSFORMS[transform][0]), loop)
     assert np.degrees(report.image_rotation) == pytest.approx(ROTATION_DEG, abs=2.0)
-    assert np.degrees(report.hue_rotation) == pytest.approx(0.0, abs=2.0)
-    assert report.scale == pytest.approx(1.0, abs=0.02)
+    assert np.degrees(report.hue_rotation) == pytest.approx(hue, abs=hue_tol)
+    if scale is not None:
+        assert report.scale == pytest.approx(scale, abs=0.02)
 
 
 def test_hue_rotation_recovered_and_separated_from_geometry(loop):
@@ -183,13 +187,6 @@ def test_hue_rotation_recovered_and_separated_from_geometry(loop):
     assert np.degrees(report.hue_rotation) == pytest.approx(HUE_DEG, abs=2.0)
     assert abs(np.degrees(report.image_rotation)) < 2.0
     assert not report.inverting
-
-
-def test_both_residuals_recovered_together(loop):
-    """Both residuals recovered together."""
-    report = cf.analyse(captured(loop, TRANSFORMS["rotate_and_tint"][0]), loop)
-    assert np.degrees(report.image_rotation) == pytest.approx(ROTATION_DEG, abs=2.0)
-    assert np.degrees(report.hue_rotation) == pytest.approx(HUE_DEG, abs=3.0)
 
 
 def test_single_capture_is_undecidable(loop):

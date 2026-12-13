@@ -255,6 +255,14 @@ def play_take(
     return loaded
 
 
+def ready_program(rig: Rig, config: RenderConfig, name: str) -> None:
+    """Load ``name`` and return once it is routed, transmitting at the take's timing, and fed its source."""
+    rig.session.load_program(name, link=rig.link)
+    require_route(rig.transport, program=name, route=config.route)
+    await_transmitting(rig.transport, program=name, timing=config.timing)
+    require_input(rig.transport, program=name, source=config.source)
+
+
 class TakeFaultError(RuntimeError):
     """The capture driver lost frames during a take, so some clip frames have no capture; recapture it."""
 
@@ -283,10 +291,7 @@ def _attempt(
     plan = locktake.clip_plan(autos.get(layer.index, Automation.empty()), score.duration, config)
 
     def load(name: str) -> Any:
-        rig.session.load_program(name, link=rig.link)
-        require_route(rig.transport, program=name, route=config.route)
-        await_transmitting(rig.transport, program=name, timing=config.timing)
-        require_input(rig.transport, program=name, source=config.source)
+        ready_program(rig, config, name)
         return rig.transport.program_info()
 
     session.locked_take(
