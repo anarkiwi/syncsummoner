@@ -1,4 +1,4 @@
-"""What an upgrade leaves to archive: the programs on the new release whose content key has no archive.
+"""The ``upgrade`` commands: fetch a release set, install and verify it, and what it leaves to archive.
 
 ``upgrade plan`` keys every program of the new sources on its content and a certified class, and lists
 those no archive directory holds (nor marks dark) under that key, as the ``name<TAB>program id`` list
@@ -8,11 +8,13 @@ those no archive directory holds (nor marks dark) under that key, as the ``name<
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
 from typing import Any, Sequence
 
+from syncsummoner.device import cardsync, release
 from syncsummoner.probe.archive import FrameArchive
 from syncsummoner.probe.environment import Registry
 from syncsummoner.probe.keying import library_of
@@ -100,10 +102,116 @@ def _plan_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fetch_cmd(args: argparse.Namespace) -> int:
+    record = release.fetch(
+        args.into,
+        firmware=args.firmware,
+        programs=args.programs,
+        community=args.community,
+        prereleases=args.prereleases,
+    )
+    sys.stdout.write(json.dumps(record, indent=1) + "\n")
+    LOG.info("sources for program diff and upgrade plan: %s", record["sources"])
+    return 0
+
+
+def _shell(args: argparse.Namespace) -> Any:
+    from pyvmancer.device import open_shell  # pylint: disable=import-outside-toplevel
+
+    return open_shell(serial_number=args.serial, report=LOG.info, stall=args.stall)
+
+
+def _close(shell: Any) -> None:
+    with contextlib.suppress(Exception):
+        shell.close()
+
+
+def _install_cmd(args: argparse.Namespace) -> int:
+    mirror = args.dir / "card" / "programs"
+    if not (mirror / cardsync.MANIFEST).is_file():
+        raise FileNotFoundError(f"{mirror} holds no manifest.json; run upgrade fetch --into {args.dir} first")
+    old = args.old_card or cardsync.default_card()
+    if not old.is_dir():
+        LOG.warning("no offline card copy at %s: every file counts as new", old)
+    steps = cardsync.plan(mirror, old, prune=args.prune)
+    if not args.yes:
+        sys.stdout.write(json.dumps(steps.summary(), indent=1) + "\n")
+        LOG.info(
+            "dry run against %s: %d to upload (%d bytes), %d unchanged, %d to prune; --yes installs",
+            old,
+            len(steps.upload),
+            steps.bytes,
+            len(steps.unchanged),
+            len(steps.prune),
+        )
+        return 0
+    shell = _shell(args)
+    try:
+        held = cardsync.card_files(shell)
+        steps = cardsync.plan(mirror, old, prune=args.prune, card=held)
+        LOG.info(
+            "installing: %d to upload (%d bytes), %d unchanged, %d to prune",
+            len(steps.upload),
+            steps.bytes,
+            len(steps.unchanged),
+            len(steps.prune),
+        )
+        result = cardsync.apply(
+            shell,
+            mirror,
+            steps,
+            held=held,
+            reopen=cardsync.reopener(args.serial, report=LOG.info, stall=args.stall),
+        )
+    finally:
+        _close(shell)
+    sys.stdout.write(json.dumps({**steps.summary(), "link_drops": result["link_drops"]}, indent=1) + "\n")
+    LOG.warning(
+        "power cycle the device: it indexes its programs at boot. Then run upgrade verify %s, "
+        "and make %s the offline card copy ($SYNCSUMMONER_CARD)",
+        args.dir,
+        mirror,
+    )
+    return 0
+
+
+def _verify_cmd(args: argparse.Namespace) -> int:
+    shell = _shell(args)
+    try:
+        report = cardsync.verify(shell, args.dir)
+    finally:
+        _close(shell)
+    sys.stdout.write(json.dumps(report, indent=1) + "\n")
+    return 0 if report["ok"] else 1
+
+
+def _release_parsers(upgrade_sub: Any) -> None:
+    fetch = upgrade_sub.add_parser(
+        "fetch", help="download and verify a firmware, official and community library, and build the card"
+    )
+    for role in ("firmware", "programs", "community"):
+        fetch.add_argument(f"--{role}", default="latest", help=f"{role} release version (default: latest)")
+    fetch.add_argument("--prereleases", action="store_true", help="let latest pick prereleases")
+    fetch.add_argument("--into", type=Path, required=True, help="directory to fetch into, resumable")
+    fetch.set_defaults(func=_fetch_cmd)
+    install = upgrade_sub.add_parser("install", help="upload a fetched card's new and changed files")
+    install.add_argument("dir", type=Path, help="the directory upgrade fetch wrote")
+    install.add_argument(
+        "--old-card", type=Path, help="offline copy of the card as it is (default: $SYNCSUMMONER_CARD)"
+    )
+    install.add_argument("--prune", action="store_true", help="remove card programs the release lacks")
+    install.add_argument("--yes", action="store_true", help="install (default: print the plan only)")
+    install.set_defaults(func=_install_cmd)
+    check = upgrade_sub.add_parser("verify", help="check the device runs a fetched release, read-only")
+    check.add_argument("dir", type=Path, help="the directory upgrade fetch wrote")
+    check.set_defaults(func=_verify_cmd)
+
+
 def add_parser(sub: Any) -> None:
-    """The ``upgrade`` command and its ``plan`` subcommand."""
-    upgrade = sub.add_parser("upgrade", help="what a firmware or library upgrade leaves to archive")
+    """The ``upgrade`` command and its ``fetch``, ``install``, ``verify`` and ``plan`` subcommands."""
+    upgrade = sub.add_parser("upgrade", help="fetch, install and verify a release, and plan its archive")
     upgrade_sub = upgrade.add_subparsers(dest="upgrade_cmd", required=True)
+    _release_parsers(upgrade_sub)
     node = upgrade_sub.add_parser("plan", help="programs on the new release whose content has no archive")
     node.add_argument("--archive", action="append", required=True, help="archive directory (repeatable)")
     node.add_argument(

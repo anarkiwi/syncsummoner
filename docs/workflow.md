@@ -238,6 +238,40 @@ rewrites only the key fields, keeping the old ones as `key_previous`. A record i
 is listed as failed and left alone, and the exit status is 1; a rekeyed record is skipped on the
 next run. `--dry-run` prints the table and writes nothing.
 
+An upgrade installs three releases: the firmware (`videomancer/<v>`) and official program library
+(`programs/<v>`) from `lzxindustries/videomancer-firmware`, and the community library from
+`lzxindustries/videomancer-community-programs`. Fetch them, offline, into one directory:
+
+```sh
+ss upgrade fetch --into upgrade/ [--firmware V|latest] [--programs V|latest] [--community V|latest] [--prereleases]
+ss upgrade install upgrade/ [--old-card OLD_CARD] [--prune] [--yes]   # dry run without --yes
+vmancer firmware upgrade VERSION --yes                                  # flash the .uf2
+ss upgrade verify upgrade/                                              # read-only, exit 1 on any mismatch
+```
+
+`fetch` takes the newest stable release of each unless a version is named (`--prereleases` lets
+`latest` pick prereleases), and checks every asset against its published sha256: the release's
+`.sha256` sidecar, else the digest GitHub records for the asset (`$GITHUB_TOKEN` is used if set). It
+writes `downloads/` (the assets), `card/programs/` (the exact card mirror: both libraries'
+`<author>/<name>.vmprog` with one `manifest.json` rebuilt over all of them, as `manifest` builds it;
+a path both libraries hold or a manifest clash fails the fetch), `firmware/` (the `.uf2`),
+`release.json` (tags, assets, digests, the mirror's file count) and `sources.txt`, the `--sources`
+value naming the `.uf2` and the mirror for `program diff` and `upgrade plan`. A re-run reuses every
+verified download and the mirror built from the same digests.
+
+`install` sends every mirror file that is new or whose bytes differ from the offline card copy
+(`--old-card`, default `$SYNCSUMMONER_CARD` else `captures/card/programs`), or whose size on the card
+disagrees, and `manifest.json` always, last; it never skips a file by its size. Each upload is
+checked by `fs stat`, and a dropped link is reopened and the file in flight sent again. `--prune`
+removes the card's `.vmprog` files the mirror lacks, and author directories that leaves empty.
+Without `--yes` it prints the plan (counts, bytes, each upload and why) against the offline copy
+and touches nothing. Power cycle the device afterwards: it indexes its programs at boot. `verify`
+then checks the device's firmware version is the release's, that its program list is the mirror
+manifest's (firmware built-ins aside), and that every mirror file is on the card at its size,
+printing a JSON report. Once it passes, the mirror is the offline card copy: point
+`$SYNCSUMMONER_CARD` at `upgrade/card/programs` (and `$SYNCSUMMONER_FIRMWARE` at `upgrade/firmware`),
+since content keys are computed from it.
+
 What an upgrade changes, and so what is left to archive after it:
 
 ```sh

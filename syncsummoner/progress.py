@@ -97,6 +97,63 @@ def meter(total: float, *, desc: str, unit: str = "s") -> Iterator[Meter]:
             drawn.close()
 
 
+def size(count: float) -> str:
+    """A byte count in the largest binary unit that keeps it readable."""
+    for unit in ("B", "KiB", "MiB"):
+        if abs(count) < 1024:
+            return f"{count:.0f} {unit}" if unit == "B" else f"{count:.1f} {unit}"
+        count /= 1024
+    return f"{count:.1f} GiB"
+
+
+class Transfer:
+    """A ``progress(done, total)`` callback for bytes moved: a bar with its rate, else a heartbeat log."""
+
+    def __init__(self, total: int, *, desc: str, drawn: Any = None):
+        self.total, self.desc, self._drawn = int(total), desc, drawn
+        self.done = 0
+        self._start = self._said = time.monotonic()
+
+    def rate(self) -> float:
+        """Bytes per second so far."""
+        return self.done / max(time.monotonic() - self._start, 1e-9)
+
+    def __call__(self, done: int, total: int | None = None) -> None:
+        self.done = int(done)
+        if total:
+            self.total = int(total)
+        if self._drawn is not None:
+            self._drawn.total = self.total
+            self._drawn.n = self.done
+            self._drawn.refresh()
+            return
+        now = time.monotonic()
+        if now - self._said >= HEARTBEAT_S:
+            self._said = now
+            LOG.info("%s %s/%s, %s/s", self.desc, size(self.done), size(self.total), size(self.rate()))
+
+
+@contextmanager
+def transfer(total: int, *, desc: str) -> Iterator[Transfer]:
+    """A :class:`Transfer` for ``total`` bytes, drawn when it can be, amount and rate logged at the end."""
+    drawable = tqdm is not None and sys.stderr.isatty() and LOG.isEnabledFor(logging.INFO)
+    drawn = (
+        tqdm(
+            total=total, desc=desc, unit="B", unit_scale=True, unit_divisor=1024, leave=False, file=sys.stderr
+        )
+        if drawable
+        else None
+    )
+    moved = Transfer(total, desc=desc, drawn=drawn)
+    try:
+        yield moved
+    finally:
+        if drawn is not None:
+            drawn.close()
+    if moved.done:
+        LOG.info("%s: %s at %s/s", desc, size(moved.done), size(moved.rate()))
+
+
 def track(iterable: Iterable, *, desc: str, total: int | None = None, unit: str = "it") -> Iterable:
     """Wrap a loop in a progress bar when there is a terminal, else log its count and rate as it goes."""
     if not LOG.isEnabledFor(logging.INFO):
