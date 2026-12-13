@@ -45,6 +45,7 @@ syncsummoner probe sweep plan|capture|collect|commit ...   # an archive on real 
 syncsummoner probe names --archive archive/   # add each program's program info to its archive
 syncsummoner probe refit --archive archive/ --out profiles/   # profiles from the archive, no device
 syncsummoner probe effects --archive archive/ --profiles profiles/   # each setting's intensity and safety
+syncsummoner probe certify select|capture|compare|admit ...   # admit a new firmware to an archive's environment class
 
 syncsummoner profile show | diff | atlas --program bitcrush_displace
 

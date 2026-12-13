@@ -1,9 +1,11 @@
 """The pure analysis in the rig diagnostic tools."""
 
+import json
+
 import numpy as np
 import pytest
 
-from tools import chromaphase, latchtick
+from tools import certifydrill, chromaphase, latchtick
 
 FIELD_NS = 33_333_333
 POLL_NS = 2_000_000
@@ -92,3 +94,43 @@ def test_fits_prefers_the_order_the_capture_was_made_in(order, pair):
     assert found[f"{order}-{pair}"] == [1.0, 1.0, 1.0]
     chroma = {k: v[1] + v[2] for k, v in found.items()}
     assert max(chroma, key=chroma.get) == f"{order}-{pair}"
+
+
+def test_certifydrill_faults_change_pictures_as_named():
+    """Each named fault changes the pictures as the firmware fault it stands for would."""
+    rng = np.random.default_rng(0)
+    small = np.full((4, 3, 2, 2), 128, dtype=np.uint8)
+    small[:, 0] = 255
+    assert certifydrill.fault("range")(small, rng)[0, 0, 0, 0] == 235
+    swapped = small.copy()
+    swapped[:, 1] = 7
+    assert (certifydrill.fault("chroma")(swapped, rng)[:, 2] == 7).all()
+    lifted = certifydrill.fault("offset:2")(np.full((1, 3, 2, 2), 100, dtype=np.uint8), rng)
+    assert (lifted[:, 0] == 102).all() and (lifted[:, 1:] == 100).all()
+    noisy = certifydrill.fault("noise:1.0")(small, rng).astype(int) - small
+    assert np.abs(noisy[1::2]).sum() == 0 and (np.abs(noisy[0::2, 1:]) == 1).all()
+    with pytest.raises(ValueError, match="no fault"):
+        certifydrill.fault("melt")
+
+
+def test_certifydrill_stands_archived_takes_in_for_certify_takes(tmp_path, capsys):
+    """A drill links a canary's sidecars and rewrites only its features, faulted."""
+    takes = tmp_path / "takes"
+    takes.mkdir()
+    plan = takes / "sweep-P.json"
+    plan.write_text("{}", encoding="utf-8")
+    take = takes / "take-P-00.mkv"
+    take.write_bytes(b"mjpeg")
+    small = np.full((2, 3, 2, 2), 100, dtype=np.uint8)
+    np.savez(f"{take}.features.npz", small=small, codes=np.zeros(2))
+    canary = {"program": "P", "archive": "bw", "plan": str(plan), "takes": [str(take)]}
+    battery = tmp_path / "battery.json"
+    battery.write_text(json.dumps({"canaries": [canary, {**canary, "program": "Q"}]}), encoding="utf-8")
+    out = tmp_path / "drill"
+    assert certifydrill.main([str(battery), str(out), "--fault", "offset:1", "--program", "P"]) == 0
+    assert "1 takes standing in" in capsys.readouterr().out
+    got = np.load(out / "bw" / "take-P-00.mkv.features.npz")
+    assert (got["small"][:, 0] == 101).all() and (out / "bw" / "take-P-00.mkv").is_symlink()
+    assert json.loads((out / "environment.json").read_text())["stable"]
+    assert certifydrill.drill(battery, out, change=None) == 2
+    assert (out / "bw" / "take-P-00.mkv.features.npz").is_symlink()

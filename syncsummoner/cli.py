@@ -17,7 +17,17 @@ import numpy as np
 
 from syncsummoner.compose import takecheck
 from syncsummoner.program import commands as program_cmds
-from syncsummoner.probe import archive_doctor, dedupe, effects, keying, modlayer, rekey, sweep_cmds, upgrade
+from syncsummoner.probe import (
+    archive_doctor,
+    certify,
+    dedupe,
+    effects,
+    keying,
+    modlayer,
+    rekey,
+    sweep_cmds,
+    upgrade,
+)
 from syncsummoner.progress import LOG, configure
 
 
@@ -790,6 +800,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     effects.add_parser(probe_sub)
     modlayer.add_parser(probe_sub)
     rekey.add_parser(probe_sub)
+    certify.add_parser(probe_sub)
 
     profile = sub.add_parser("profile", help="inspect fitted profiles")
     profile_sub = profile.add_subparsers(dest="profile_cmd", required=True)
