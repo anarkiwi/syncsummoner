@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -40,6 +41,23 @@ def pack(toml: Path, work: Path, bitstreams: dict[str, bytes]) -> bytes:
         (work / "bitstreams" / name).write_bytes(data)
     sdk_tool(SDK / "tools/vmprog-packer/vmprog_pack.py", work, work / "out.vmprog", "--no-sign", cwd=work)
     return (work / "out.vmprog").read_bytes()
+
+
+def build(work: Path, toml: str | None = None, bitstreams: dict[str, bytes] | None = None) -> bytes:
+    """A package from TOML text (default: the tiny design's) and raw bitstreams, built in ``work``."""
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "p.toml").write_text((FIXTURES / "tiny" / "tiny.toml").read_text() if toml is None else toml)
+    return pack(work / "p.toml", work, {"hd_hdmi.bin": b"\1" * 64} if bitstreams is None else bitstreams)
+
+
+def library_zip(path: Path, packages: dict[str, bytes]) -> Path:
+    """A release zip laid out as the library's, ``programs/<folder>/<file>.vmprog``, with one broken."""
+    with zipfile.ZipFile(path, "w") as out:
+        out.writestr("programs/", b"")
+        for name, data in packages.items():
+            out.writestr(f"programs/{name}", data)
+        out.writestr("programs/test/broken.vmprog", b"VMPG")
+    return path
 
 
 @pytest.fixture(scope="session", name="quilt_bytes")

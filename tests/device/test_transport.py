@@ -3,6 +3,7 @@
 # pylint: disable=missing-function-docstring
 
 import contextlib
+import json
 
 import numpy as np
 import pytest
@@ -491,6 +492,20 @@ def test_authors_and_route_are_read_from_the_device():
     assert port.authors() == ["lzx", "czartroniks"] and port.route() == 1
     device.shell.routed = 4
     assert port.route() == 4
+
+
+def test_settings_are_the_export_the_device_writes_read_back():
+    """The settings export lands on the card; its entries are what an environment is digested from."""
+    device = FakeDevice()
+    entries = [{"k": 1, "t": 1, "v": 1}, {"k": 7, "t": 5, "v": "Pinwheel"}]
+    written = {}
+    device.shell.export_settings = lambda: {"path": "sd:/settings/export.json", "count": 2}
+    device.shell.read_file = lambda path: written.setdefault(path, json.dumps({"entries": entries}).encode())
+    assert tr.Transport(device, DECLARED).settings() == entries
+    assert list(written) == ["sd:/settings/export.json"]
+    device.shell.read_file = lambda path: b'{"entries": 3}'
+    with pytest.raises(ValueError, match="k, t, v"):
+        tr.Transport(device, DECLARED).settings()
 
 
 def test_firmware_without_authors_reports_none():

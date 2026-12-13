@@ -197,13 +197,59 @@ because a render is the length both inputs cover.
 
 The composer can only reach for a program it has a profile for, and only for
 parameters that were measured to move something. With no profiles there is
-nothing to compose. Build them once per firmware:
+nothing to compose. Build them once per environment class:
 
 ```sh
-ss probe archive --out archive/ --source-host pi@videopi   # native frames, resumable, hours
+ss probe archive --out archive/ --source-host pi@videopi --found-environment   # native frames, resumable, hours
 ss probe refit --archive archive/ --out profiles/          # profiles from the archive, no device
 ss profile show --profiles profiles/
 ```
+
+### Archive keys
+
+An archive is keyed on what the device loads, not on its name or the firmware: the program's
+content digest (`program.content`) and the environment class the rig ran in, as
+`key_kind: content_env`, `key_material: content:<digest>/env:<class>`, with the environment
+(firmware, format, settings digest, class) in the archive's `environment` field. The digest is
+taken from offline copies of the release, never by hashing on the device: every program a run
+names is resolved up front through `--sources` (comma-separated firmware `.uf2`, library `.zip`
+and card `programs/` directory; default the card copy and firmware images), and a program that is
+missing or ambiguous there stops the run before anything is recorded. The class comes from the
+registry (`--registry`, default `$SYNCSUMMONER_ENVIRONMENTS` else `environments.json`) by the
+firmware, the session format and the digest of the device's settings export, boot count, last
+program and author folder left out. `--found-environment` founds a class for a fresh rig; an
+upgraded rig joins its old class by `probe certify` instead. `probe archive`, `probe run` and
+`probe sweep commit` key this way; `sweep commit` takes the settings the takes recorded, or
+`--settings EXPORT` for takes that recorded none.
+
+Archives keyed on name and firmware before this are still read, and rekeyed offline against the
+release files that were on the device:
+
+```sh
+ss probe rekey --archive archive-bw/archive --archive archive-colour/archive \
+  --sources firmware/videomancer-1.0.2-rc.9.uf2,library/videomancer-program-library-1.0.12.zip,library/community-1.1.1/videomancer-community-programs-rev_b-1.1.1.zip \
+  --format 1080p30 --settings firmware/settings-rc9-after-library.json [--registry FILE] --dry-run
+```
+
+It resolves each archive, dark verdict and result store entry, checks the program id the device
+reported against the package, founds (or reuses) the class of the record's firmware with that
+settings export (without `--settings`, the registry's one environment for that firmware), and
+rewrites only the key fields, keeping the old ones as `key_previous`. A record it cannot resolve
+is listed as failed and left alone, and the exit status is 1; a rekeyed record is skipped on the
+next run. `--dry-run` prints the table and writes nothing.
+
+What an upgrade changes, and so what is left to archive after it:
+
+```sh
+ss program diff OLD.uf2,OLD.zip,OLD_CARD NEW.uf2,NEW.zip,NEW_CARD [--format 1080p30] [--json]
+ss upgrade plan --archive archive/ --sources NEW.uf2,NEW.zip,NEW_CARD --class E1 [--registry FILE] \
+  [--format 1080p30] [--out programs.tsv] [--json]
+```
+
+`program diff` calls each program identical, bitstream changed, declaration changed, new, gone or
+unresolved. `upgrade plan` lists every program of the new release as archived, dark, to archive,
+not archivable (its `supported_timings` exclude the format) or unresolved, and writes the ones to
+archive as `plan.sh`'s `name<TAB>program id` list.
 
 A refit decodes each archive once, in order: one ffmpeg feeds the analysis-width
 frames to the metrics and the few native dwell captures to the behaviour fits. Each
@@ -299,7 +345,7 @@ write may have landed, and only where the realized state is that setpoint's; fra
 disagreed on keep none. `commit` hard-links the takes' card MJPEG files into
 the archive as `<program>.partNN.mkv` (copying only across filesystems) behind
 an ffconcat listing, `<program>.ffconcat`, that decoders read as one stream, so
-nothing is re-written; the archive is keyed on name and firmware, with the clip linked
+nothing is re-written; the archive is keyed on content and environment class, with the clip linked
 beside it and each row naming the clip frame it shows, so the survival metrics
 need no clock fit.
 
@@ -777,7 +823,7 @@ doing it twice, which is what the audition is for.
 
 | Step | Where | Cost |
 | --- | --- | --- |
-| `probe archive` | rig | hours, once per firmware |
+| `probe archive` | rig | hours, once per environment class; after an upgrade, `upgrade plan`'s programs |
 | `refit` | CPU | minutes, decode-bound |
 | `check` | CPU | one decode per take |
 | `analyze` / `compose` | CPU | seconds to a minute |

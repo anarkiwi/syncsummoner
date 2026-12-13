@@ -382,6 +382,7 @@ def commit_sweep(
     fps: float,
     program_info: dict | None,
     stimulus: dict,
+    environment: dict | None = None,
 ) -> dict:
     """Link a program's judged takes, in chunk order, into its archive: one listing, one row per capture."""
     rows: list[FrameRow] = []
@@ -410,6 +411,7 @@ def commit_sweep(
         ],
         pix_fmt=MJPEG_PIX_FMT,
         exchanged=[exchanged(take) for take in takes],
+        environment=environment,
     )
 
 
@@ -463,7 +465,7 @@ def capture(
 
     record: dict = {"program": program}
     try:
-        record["before"] = state()
+        record["before"] = {**state(), "settings": rig.transport.settings()}
         try:
             require_route(rig.transport, program=program, route=config.route)
             rig.playout.upload(str(clip))

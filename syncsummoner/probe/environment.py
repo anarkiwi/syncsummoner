@@ -32,8 +32,9 @@ __all__ = [
 REGISTRY_SCHEMA_VERSION = 1
 #: Environment variable naming the registry file.
 REGISTRY_ENV = "SYNCSUMMONER_ENVIRONMENTS"
-#: Settings keys recording what the device last did (program, author folder), not how it treats video.
-VOLATILE_SETTINGS = frozenset({7, 19})
+#: Settings keys recording what the device last did (program, boot count, author folder), not how it
+#: treats video.
+VOLATILE_SETTINGS = frozenset({7, 9, 19})
 
 
 class UnknownEnvironmentError(LookupError):
@@ -122,7 +123,7 @@ class Registry:
             raise UnknownEnvironmentError(
                 f"firmware {env.firmware} at {env.format} (settings {env.settings}) is in no class of "
                 f"{self.path}: run `syncsummoner probe certify` against an existing archive, "
-                "or found a new class for a fresh archive"
+                "or found a new class for a fresh archive with --found-environment"
             )
         return found
 

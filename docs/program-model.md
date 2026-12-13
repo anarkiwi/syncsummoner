@@ -296,6 +296,22 @@ programs (`SYNCSUMMONER_COMMUNITY`). Programs are found by device name
 `Transport.program_info()` takes each parameter's kind from the declaration
 found this way and refuses a program it cannot find.
 
+## Content
+
+`program.content.content_digest(package, timing=...)` is what archives are keyed on: the
+bitstreams the device can load at the session timing and the declared fields that form register
+words. The SDK packer's timing masks split the timings into SD (`ntsc`, `pal`, `480p`, `576p`) and
+HD; the firmware's choice among the analog, HDMI, dual and standalone builds is unpublished, so
+the digest covers every bitstream of the timing's family and the generic one, and the route,
+a device setting, is part of the environment instead. The declaration is the core, program type,
+processing delay, hardware mask, supported timings and, per control, its id, control mode and
+range. Names, labels, version, categories, description and presets are left out, so a release
+that only renames or re-describes a program keeps its archives. `content.resolve(library, name,
+timing=...)` resolves a device name across every copy the sources hold, failing closed on none,
+on copies with different digests, or on a program id other than the device reported.
+`Library.of(paths)` reads exactly the release files given: firmware `.uf2`, library `.zip`,
+card `programs/` directory.
+
 ## Tools
 
 The `hdl` Docker stage installs a pinned OSS CAD Suite (Yosys, GHDL with its

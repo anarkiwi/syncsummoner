@@ -223,7 +223,24 @@ behaviour.behaviour(dwells, frames, *, loop, seed) -> Behaviour   # frames: posi
 # style.measured_styles(pointwise_by_program, labelled).
 
 archive.FrameArchive(directory).scratch(program) -> Path        # record here, commit is a rename
-FrameArchive.commit(program, key, video, rows, *, width, height, fps) -> dict
+FrameArchive.commit(program, key, video, rows, *, width, height, fps, ..., environment=None) -> dict
+FrameArchive.has(program, key, stimulus=None) / .reader(program, key) / .dark(program, key)  # key.matches(meta)
+archive.recorded_firmware(meta) -> str   # environment's firmware, else a name_firmware key's (or key_previous's)
+
+store.ProgramKey.content_env(program, content, class_id) -> ProgramKey   # kind CONTENT_ENV
+ProgramKey.matches(stored_meta) -> bool   # CONTENT_ENV: kind and material; other kinds: digest
+store.content_material(content, class_id) -> "content:<digest>/env:<class id>"
+
+program.content.content_digest(package, *, timing) -> str
+program.content.resolve(library, name, *, timing, program_id=None) -> Resolved   # raises ContentError
+program.content.supports(config, timing) -> bool
+program.content.diff(old_library, new_library, *, timing) -> list[dict]
+program.library.Library.of(paths) -> Library   # .uf2, .zip, card directory; .every keeps every copy
+
+Transport.settings() -> list[{"k", "t", "v"}]   # the device's settings export, read back from the card
+keying.session_keys(programs, *, environment, registry, library, found=False, settings=None,
+                    reason="", program_ids=None) -> SessionKeys   # .key(program), .record()
+keying.from_device(transport, programs, args, *, reason) -> SessionKeys
 FrameReader.stream(*, start=0, count=None, width=None) -> Iterator[rgb24]  # ffmpeg scales
 FrameReader.passes(*, width=None, native=()) -> Iterator[(scaled, full | None)]  # one decode
 
@@ -236,7 +253,8 @@ harvest.sweep(session, base, vectors, *, config) -> list[Window]   # when each s
 harvest.attribute(times, windows, program, *, base) -> list[FrameRow]   # frame -> setpoint
 harvest.harvest(archive, *, open_transport, recorder, player=None, link=None,
                 programs=None, config=HarvestConfig(), plan=model_cover, session_factory=Session,
-                retry_dark=False) -> HarvestReport   # dark = no frame ever structured
+                retry_dark=False, keying=None) -> HarvestReport   # dark = no frame ever structured
+# keying(transport, names) -> SessionKeys; None keys on name and firmware
 harvest.control(session, recorder, transport, *, config) -> str   # Passthru control: "" only on a picture
 harvest.rig_fault(session, recorder, transport, *, config) -> str   # "" unless gone, wrong route or a black Passthru
 recorder.require_route(transport, *, program, route) -> int | None   # RouteError unless Vid Route Mode reads route

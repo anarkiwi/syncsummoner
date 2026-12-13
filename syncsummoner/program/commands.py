@@ -44,8 +44,38 @@ def add_parser(sub) -> None:
             "--structural", action="store_true", help="accepted for scripts: every cover is by observability"
         )
     program.set_defaults(func=_program_cmd)
+    changed = program_sub.add_parser("diff", help="each program's content between two releases, by digest")
+    changed.add_argument("old", help="comma-separated release files: firmware .uf2, library .zip, card dir")
+    changed.add_argument("new", help="the same, for the new release")
+    changed.add_argument("--format", default="1080p30", help="the session timing whose bitstreams count")
+    changed.add_argument("--json", action="store_true")
+    changed.set_defaults(func=_diff_cmd)
     predict.add_parser(program_sub)
     crosscheck.add_parser(program_sub)
+
+
+def _diff_cmd(args: argparse.Namespace) -> int:
+    """Per program, identical, bitstream changed, declaration changed, new or gone between two releases."""
+    from syncsummoner.program import content  # pylint: disable=import-outside-toplevel
+    from syncsummoner.program.library import Library  # pylint: disable=import-outside-toplevel
+
+    def side(text: str) -> Library:
+        return Library.of([s for s in text.split(",") if s])
+
+    rows = content.diff(side(args.old), side(args.new), timing=args.format)
+    if args.json:
+        print(json.dumps(rows, indent=1))
+    else:
+        for row in rows:
+            old, new = row["old"] or {}, row["new"] or {}
+            versions = f"{old.get('version', '-')} -> {new.get('version', '-')}"
+            digest = new.get("content", old.get("content", ""))
+            print(f"{row['status']:<20} {row['program']:<40} {versions:<16} {digest}")
+            for found in (old, new):
+                if "error" in found:
+                    print(f"{'':<20} {found['error']}")
+        print(" ".join(f"{k}={v}" for k, v in sorted(content.counts(rows).items())))
+    return 0
 
 
 def _program_cmd(args: argparse.Namespace) -> int:

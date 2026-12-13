@@ -179,6 +179,7 @@ class Archive:
         self.marked = set()
         self.marked_key = {}
         self.dark_luma = {}
+        self.environments = {}
 
     def has(self, program, key, stimulus=None):
         held = self.stimuli.get(program, CODEFRAMES)
@@ -216,8 +217,10 @@ class Archive:
         program_info=None,
         stimulus=None,
         schedule=None,
+        environment=None,
     ):
         assert Path(video).exists(), "the recording is published, not re-encoded"
+        self.environments[program] = environment
         self.schedules[program] = schedule
         self.stimuli[program] = dict(stimulus or CODEFRAMES)
         self.infos[program] = program_info

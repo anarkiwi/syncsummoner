@@ -17,7 +17,7 @@ import numpy as np
 
 from syncsummoner.compose import takecheck
 from syncsummoner.program import commands as program_cmds
-from syncsummoner.probe import archive_doctor, dedupe, effects, modlayer, sweep_cmds
+from syncsummoner.probe import archive_doctor, dedupe, effects, keying, modlayer, rekey, sweep_cmds, upgrade
 from syncsummoner.progress import LOG, configure
 
 
@@ -136,18 +136,19 @@ def _probe_hardware(args: argparse.Namespace, rng, specs_by_program: dict) -> tu
     from syncsummoner.device.capture import Capture
     from syncsummoner.device.session import Session
     from syncsummoner.device.transport import Transport
-    from syncsummoner.probe.store import ResultStore, program_key
+    from syncsummoner.probe.store import ResultStore
 
     dev = Transport.open(serial=args.serial, stall=args.stall)
     store = ResultStore(args.store or Path(args.out))
     link, records = _link(args), []
     try:
         names = dev.programs() if args.program == "all" else args.program.split(",")
-        firmware, manifest = dev.firmware(), dev.program_manifest()
+        firmware = dev.firmware()
+        keys = keying.from_device(dev, names, args, reason="probe run --found-environment")
         session = Session(dev)
         with Capture(device=args.capture) as capture:
             for name in names:
-                key = program_key(dev, name, firmware=firmware, manifest=manifest)
+                key = keys.key(name)
                 done = store.get(name, key)
                 if done is not None:
                     records += done
@@ -166,7 +167,7 @@ def _probe_hardware(args: argparse.Namespace, rng, specs_by_program: dict) -> tu
                 )
                 dev.verify_cc_map()
                 if measured:
-                    store.put(name, key, measured)
+                    store.put(name, key, measured, environment=keys.record())
                 records += measured
     finally:
         dev.close()
@@ -330,6 +331,9 @@ def _harvest_cmd(args: argparse.Namespace) -> int:
         config=config,
         log=LOG.info,
         retry_dark=args.retry_dark,
+        keying=lambda transport, names: keying.from_device(
+            transport, names, args, reason="probe archive --found-environment"
+        ),
     )
     for line in report.summary():
         LOG.info("%s", line)
@@ -723,7 +727,9 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     run.add_argument("--seed", type=int, default=0)
     run.add_argument("--out", default="profiles/")
     run.add_argument("--store", help="resumable per-program result store (default: --out)")
+    run.add_argument("--format", default="1080p30", help="session format the rig runs at")
     _add_link_args(run)
+    keying.add_args(run)
     simulate = probe_sub.add_parser("sim")
     simulate.add_argument("--program", required=True)
     simulate.add_argument("--seed", type=int, default=0)
@@ -776,12 +782,14 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     )
     _add_link_args(collect)
     _add_route_arg(collect)
+    keying.add_args(collect)
     collect.set_defaults(func=_harvest_cmd)
     sweep_cmds.add_parsers(probe_sub)
     dedupe.add_parser(probe_sub)
     archive_doctor.add_parser(probe_sub)
     effects.add_parser(probe_sub)
     modlayer.add_parser(probe_sub)
+    rekey.add_parser(probe_sub)
 
     profile = sub.add_parser("profile", help="inspect fitted profiles")
     profile_sub = profile.add_subparsers(dest="profile_cmd", required=True)
@@ -906,6 +914,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     check.set_defaults(func=_check_cmd)
 
     takecheck.add_parser(sub)
+    upgrade.add_parser(sub)
 
     return parser
 
