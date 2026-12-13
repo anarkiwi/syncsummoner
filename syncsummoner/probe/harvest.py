@@ -13,7 +13,7 @@ import time
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 from pyvmancer.const import ROUTE_HDMI_IN
@@ -584,6 +584,7 @@ def harvest_program(
     link: Any = None,
     player: Any = None,
     stimulus: dict[str, Any] | None = None,
+    environment: Mapping[str, Any] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> ProgramResult:
@@ -591,7 +592,8 @@ def harvest_program(
 
     The load drops the source link and blacks the output, so the transmitter is
     waited for before the recording starts rather than measured through it, and
-    confirmed again at both ends of the recording. ``stimulus`` defaults to :func:`run_stimulus`.
+    confirmed again at both ends of the recording. ``stimulus`` defaults to :func:`run_stimulus`;
+    ``environment`` is recorded in the archive.
     """
     start = clock()
     session.load_program(program, park=True, link=link)
@@ -645,6 +647,7 @@ def harvest_program(
             schedule=[
                 {"setpoint": w.setpoint, "from": list(w.previous), "to": list(w.params)} for w in windows
             ],
+            environment=environment,
         )
     finally:
         video.unlink(missing_ok=True)
@@ -670,6 +673,7 @@ def harvest(
     session_factory: Callable[..., Any] = Session,
     log: Callable[[str], None] | None = None,
     retry_dark: bool = False,
+    keying: Callable[[Any, Sequence[str]], Any] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> HarvestReport:
@@ -678,10 +682,10 @@ def harvest(
     A program that raises is recorded as failed, with no dark verdict so a resume
     retries it, and the run goes on unless :func:`rig_fault` blames the rig.
 
-    Archives are keyed on name and firmware rather than on the program binary,
-    because hashing a binary runs over the serial shell at wire speed and this
-    device wedges under exactly that load. A resume skips programs marked dark
-    unless ``retry_dark``, which re-judges them under the current criterion.
+    ``keying(transport, names)`` gives the :class:`~syncsummoner.probe.keying.SessionKeys` archives
+    are keyed on, each program's content from offline copies and the environment's class: hashing on
+    the device wedges it. Without it they are keyed on name and firmware. A resume skips programs
+    marked dark unless ``retry_dark``, which re-judges them under the current criterion.
     """
     config = HarvestConfig() if config is None else config
     note = log if log is not None else lambda _message: None
@@ -697,6 +701,7 @@ def harvest(
     results, fault, start = [], "", clock()
     live = {"link": link, "player": player, "sleep": sleep, "clock": clock}
     try:
+        keys = None if keying is None else keying(transport, names)
         fault = route_fault(transport, config=config)
         if fault:
             note(fault)
@@ -705,7 +710,7 @@ def harvest(
                 stack.enter_context(player.playing(fps=config.loop_fps))
                 sleep(config.startup_s)
             for name in () if fault else names:
-                key = ProgramKey(name, firmware, KeyKind.NAME_FIRMWARE)
+                key = ProgramKey(name, firmware, KeyKind.NAME_FIRMWARE) if keys is None else keys.key(name)
                 if archive.has(name, key, stimulus=stimulus) or (not retry_dark and archive.dark(name, key)):
                     results.append(ProgramResult(name))
                     note(str(results[-1]))
@@ -722,6 +727,7 @@ def harvest(
                             config=config,
                             plan=plan,
                             stimulus=stimulus,
+                            environment=None if keys is None else keys.record(),
                             **live,
                         )
                     )

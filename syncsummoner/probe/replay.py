@@ -29,7 +29,7 @@ from syncsummoner.device.declared import UndeclaredProgramError
 from syncsummoner.device.profile import MeasurementRecord, ProgramProfile, Source
 from syncsummoner.device.recorder import INSPECT_SIZE
 from syncsummoner.probe import behaviour as B
-from syncsummoner.probe.archive import GAP, is_footage, stimulus_of
+from syncsummoner.probe.archive import GAP, is_footage, recorded_firmware, stimulus_of
 from syncsummoner.probe.fit import fit_profile
 from syncsummoner.probe.footage import (
     ClockModel,
@@ -105,7 +105,7 @@ def setpoints(
 
 def _records(groups: Iterable, reader: Any, program: str, *, analyzer: Any, source: Source, **metrics: Any):
     """One measurement record per setpoint group, stamped with the archive's firmware."""
-    firmware = str(reader.meta.get("key_material", "unknown"))
+    firmware = recorded_firmware(reader.meta)
     return [
         measurement(
             frames,

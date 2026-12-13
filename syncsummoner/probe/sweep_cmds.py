@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from syncsummoner.probe import keying
 from syncsummoner.progress import LOG
 
 
@@ -356,16 +357,33 @@ def settle_measured(take: str | Path) -> bool:
     return bool(report.get("settle", {}).get("measured", True))
 
 
+def take_settings(befores: list[dict], given: str | None) -> list[dict]:
+    """The settings a program's takes ran under: as each recorded them, else the export file ``given``."""
+    from syncsummoner.probe.environment import settings_digest  # pylint: disable=import-outside-toplevel
+    from syncsummoner.probe.keying import read_settings  # pylint: disable=import-outside-toplevel
+
+    if given is not None:
+        return read_settings(given)
+    if not befores or any("settings" not in b for b in befores):
+        raise ValueError(
+            "the takes recorded no device settings: give the rig's settings export with --settings"
+        )
+    if len({settings_digest(b["settings"]) for b in befores}) != 1:
+        raise ValueError("the takes ran under different device settings")
+    return list(befores[0]["settings"])
+
+
 def _sweep_commit_cmd(args: argparse.Namespace) -> int:
-    """Join a program's collected sweep takes into its archive, keyed on name and firmware."""
+    """Join a program's collected sweep takes into its archive, keyed on content and environment class."""
     import hashlib
 
     from syncsummoner.compose.render import RenderConfig
     from syncsummoner.compose.timecode import clip_layout
     from syncsummoner.probe import decoded
     from syncsummoner.probe.archive import FrameArchive
+    from syncsummoner.probe.environment import Environment, Registry
+    from syncsummoner.probe.keying import library_of, session_keys
     from syncsummoner.probe.locked import commit_sweep, read_plan
-    from syncsummoner.probe.store import KeyKind, ProgramKey
 
     chunks, said = read_plan(args.plan)
     config = RenderConfig.for_format(args.format, strip_px=args.strip_px)
@@ -382,6 +400,17 @@ def _sweep_commit_cmd(args: argparse.Namespace) -> int:
     firmware = {str(a["before"]["firmware"]) for a in good}
     if len(firmware) != 1:
         raise ValueError(f"{program}'s takes ran on firmware {sorted(firmware)}")
+    settings = take_settings([a["before"] for a in good], args.settings)
+    keys = session_keys(
+        [program],
+        environment=Environment.from_device(firmware.pop(), args.format, settings),
+        registry=Registry.load(args.registry),
+        library=library_of(args.sources),
+        found=args.found_environment,
+        settings=settings,
+        reason="probe sweep commit --found-environment",
+        program_ids={program: info["id"]} if (info := good[0].get("program_info") or {}).get("id") else None,
+    )
     archive = FrameArchive(args.archive)
     archive.directory.mkdir(parents=True, exist_ok=True)
     clip = Path(said["source"])
@@ -405,7 +434,7 @@ def _sweep_commit_cmd(args: argparse.Namespace) -> int:
     meta = commit_sweep(
         archive,
         program,
-        ProgramKey(program, firmware.pop(), KeyKind.NAME_FIRMWARE),
+        keys.key(program),
         takes,
         chunks,
         width=config.width,
@@ -413,11 +442,22 @@ def _sweep_commit_cmd(args: argparse.Namespace) -> int:
         fps=config.fps,
         program_info=good[0].get("program_info"),
         stimulus=stimulus,
+        environment=keys.record(),
     )
     print(
         json.dumps({k: meta[k] for k in ("program", "frames", "measured", "key_material", "video")}, indent=1)
     )
     return 0
+
+
+def _add_commit_args(commit: argparse.ArgumentParser) -> None:
+    commit.add_argument("--archive", required=True)
+    commit.add_argument(
+        "--settings",
+        help="the rig's settings export, for takes that recorded none (device JSON or entry list)",
+    )
+    keying.add_args(commit)
+    commit.set_defaults(func=_sweep_commit_cmd)
 
 
 def _add_timecode(probe_sub: Any) -> Any:
@@ -537,8 +577,7 @@ def add_parsers(probe_sub: Any) -> None:
     gather.set_defaults(func=_sweep_collect_cmd)
     commit = sweep_sub.add_parser("commit", help="join a program's collected takes into its archive")
     commit.add_argument("plan")
-    commit.add_argument("--archive", required=True)
-    commit.set_defaults(func=_sweep_commit_cmd)
+    _add_commit_args(commit)
     for node in (hold, stamp, plan, regions, run, smoke, gather, commit):
         node.add_argument("--format", default="1080p30", help="the session format")
         node.add_argument("--strip-px", type=int, default=8, help="rows of timecode strip along the bottom")

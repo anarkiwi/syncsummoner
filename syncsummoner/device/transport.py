@@ -6,6 +6,7 @@ speaks ``ParamSpec`` / ``ProgramInfo`` / numpy, never raw shell JSON.
 
 from __future__ import annotations
 
+import json
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ from syncsummoner.program.library import Library
 from syncsummoner.program.vmprog import ProgramConfig
 
 from .declared import declaration, initial_value, specs
+from .settings import settings_entries
 from .profile import PARAM_COUNT, PARAM_MAX, ParamKind, ParamSpec, snap_toggles, toggle_slots
 
 #: Combined (Manual + Modulation + MIDI) output keys, in order of preference.
@@ -246,6 +248,12 @@ class Transport:
     def firmware(self) -> str:
         """Firmware version string, recorded into every measurement."""
         return self._shell.version()
+
+    def settings(self) -> list[dict[str, Any]]:
+        """Every device setting as ``{"k", "t", "v"}`` entries, from the export it writes to its card."""
+        written = self._shell.export_settings()
+        exported = json.loads(self._shell.read_file(written["path"]).decode("utf-8"))
+        return settings_entries(exported)
 
     def programs(self) -> list[str]:
         """Every installed FPGA program name, kept per author for :meth:`_needs_enumerate`."""

@@ -33,10 +33,13 @@ syncsummoner program list   # programs on the card copy and firmware images
 syncsummoner program show NAME [--state initial|PRESET|v1,..,v12] [--set P=V] \
                      [--timing ID] [--source rtl|bitstream] [--json]   # declared parameters, live bits and gates
 syncsummoner program step NAME P A B [--state ...]   # can one step of P from A to B change the picture
+syncsummoner program diff OLD.uf2,OLD.zip,CARD NEW.uf2,NEW.zip,CARD [--json]   # what a release changes, by content
 
 syncsummoner probe run --program all --plan oat,sobol,tongue --out profiles/
 syncsummoner probe sim --program blur --image zoneplate.png
-syncsummoner probe archive --out archive/    # native frames for every program, resumable
+syncsummoner probe archive --out archive/ [--found-environment]   # native frames for every program, resumable
+syncsummoner probe rekey --archive archive/ --sources FW.uf2,LIB.zip --settings EXPORT.json [--dry-run]
+syncsummoner upgrade plan --archive archive/ --sources NEW.uf2,NEW.zip --class E1 [--out programs.tsv]
 syncsummoner probe hold takes/take-*.mkv --source clip.mkv --out holds/   # each program's settle and hold
 syncsummoner probe sweep plan|capture|collect|commit ...   # an archive on real footage as locked takes
 syncsummoner probe names --archive archive/   # add each program's program info to its archive

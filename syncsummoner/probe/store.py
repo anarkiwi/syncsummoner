@@ -27,6 +27,7 @@ __all__ = [
     "ProgramKey",
     "ResultStore",
     "atomic_write",
+    "content_material",
     "program_key",
     "slug",
     "temp_sibling",
@@ -39,10 +40,20 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 class KeyKind(enum.Enum):
-    """How a result was keyed. ``NAME_FIRMWARE`` is the weaker fallback."""
+    """How a result was keyed.
+
+    ``CONTENT_ENV`` keys on what the device loads and the environment class it ran in;
+    ``NAME_FIRMWARE`` is the weaker fallback older records carry.
+    """
 
     BINARY = "binary"
     NAME_FIRMWARE = "name_firmware"
+    CONTENT_ENV = "content_env"
+
+
+def content_material(content: str, class_id: str) -> str:
+    """The material of a ``CONTENT_ENV`` key: ``content:<digest>/env:<class id>``."""
+    return f"content:{content}/env:{class_id}"
 
 
 @dataclass(frozen=True)
@@ -58,6 +69,23 @@ class ProgramKey:
         """Comparison digest over program, kind and material."""
         blob = "\0".join((self.program, self.kind.value, self.material)).encode("utf-8")
         return hashlib.sha256(blob).hexdigest()[:16]
+
+    @classmethod
+    def content_env(cls, program: str, content: str, class_id: str) -> "ProgramKey":
+        """``program`` keyed on its content digest and the environment class it runs in."""
+        return cls(program, content_material(content, class_id), KeyKind.CONTENT_ENV)
+
+    def matches(self, stored: Mapping[str, Any] | None) -> bool:
+        """True when a stored record (its ``key_*`` fields) was keyed on this key.
+
+        A ``CONTENT_ENV`` key matches on kind and material alone, so the same content in the
+        same class matches whatever name it was stored under; other kinds match on the digest.
+        """
+        if stored is None:
+            return False
+        if self.kind is KeyKind.CONTENT_ENV:
+            return stored.get("key_kind") == self.kind.value and stored.get("key_material") == self.material
+        return str(stored.get("key_digest")) == self.digest
 
 
 def _binary_path(name: str) -> str:
@@ -145,8 +173,7 @@ class ResultStore:
 
     def has(self, program: str, key: ProgramKey) -> bool:
         """True when a committed result for ``program`` was keyed on ``key``."""
-        meta = self.meta(program)
-        return meta is not None and meta.get("key_digest") == key.digest
+        return key.matches(self.meta(program))
 
     def get(self, program: str, key: ProgramKey | None = None) -> list[MeasurementRecord] | None:
         """Committed records for ``program``, or None when absent or keyed differently."""
@@ -154,8 +181,18 @@ class ResultStore:
             return None
         return [MeasurementRecord.from_row(row) for row in load_measurements(self.paths(program)[0])]
 
-    def put(self, program: str, key: ProgramKey, records: Sequence[MeasurementRecord]) -> Path:
-        """Commit ``records`` for ``program``: data first, then the metadata marker."""
+    def put(
+        self,
+        program: str,
+        key: ProgramKey,
+        records: Sequence[MeasurementRecord],
+        *,
+        environment: Mapping[str, Any] | None = None,
+    ) -> Path:
+        """Commit ``records`` for ``program``: data first, then the metadata marker.
+
+        ``environment`` is the firmware, format, settings digest and class they were measured in.
+        """
         if not records:
             raise ValueError(f"no records to store for {program!r}")
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -173,6 +210,8 @@ class ResultStore:
             "data": data_path.name,
             "created": datetime.fromtimestamp(self._clock(), timezone.utc).isoformat(),
         }
+        if environment is not None:
+            meta["environment"] = dict(environment)
         atomic_write(meta_path, lambda tmp: tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8"))
         return data_path
 

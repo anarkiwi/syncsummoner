@@ -17,6 +17,7 @@ from syncsummoner.device import recorder as recorder_mod
 from syncsummoner.device import session as session_mod
 from syncsummoner.device import transport as transport_mod
 from syncsummoner.probe import harvest as harvest_mod
+from syncsummoner.probe import keying as keying_mod
 from syncsummoner.probe import runner as runner_mod
 from syncsummoner.probe import store as store_mod
 
@@ -117,7 +118,21 @@ def rig_fixture(monkeypatch):
     monkeypatch.setattr(session_mod, "Session", Sess)
     monkeypatch.setattr(link_mod, "Link", Link)
     monkeypatch.setattr(runner_mod, "run_plan", lambda *a, **kw: calls["plans"].append(kw) or [])
+    monkeypatch.setattr(keying_mod, "from_device", fake_keys(calls))
     return calls
+
+
+def fake_keys(calls):
+    """``keying.from_device`` stand-in: every program keyed on its name as content, in class E1."""
+
+    def from_device(transport, names, args, *, reason):
+        calls.setdefault("keyed", []).append((transport.firmware(), list(names), args.format, reason))
+        return SimpleNamespace(
+            key=lambda name: store_mod.ProgramKey.content_env(name, name, "E1"),
+            record=lambda: {"class": "E1"},
+        )
+
+    return from_device
 
 
 @pytest.mark.usefixtures("rig")
@@ -142,11 +157,17 @@ def test_probe_run_honours_an_explicit_source_host_and_opting_out(tmp_path):
 @pytest.mark.parametrize("corrupt", [False, True])
 def test_probe_run_stores_nothing_measured_under_a_changed_cc_map(tmp_path, monkeypatch, capsys, corrupt):
     stored = []
-    monkeypatch.setattr(store_mod.ResultStore, "put", lambda _store, name, *_a: stored.append(name))
+    stored_keys = []
+    monkeypatch.setattr(
+        store_mod.ResultStore,
+        "put",
+        lambda _store, name, key, *_a, **_kw: stored.append(name) or stored_keys.append(key.material),
+    )
     monkeypatch.setattr(runner_mod, "run_plan", lambda *a, **kw: ["record"])
     Port.corrupt = corrupt
     cli.main(["probe", "run", "--out", str(tmp_path)])
     assert stored == ([] if corrupt else ["Colorbars"])
+    assert stored_keys == ([] if corrupt else ["content:Colorbars/env:E1"])
     assert ("CC map differs" in capsys.readouterr().err) is corrupt
 
 
@@ -179,9 +200,13 @@ def harvested_fixture(monkeypatch):
     return seen
 
 
-def test_probe_archive_drives_a_harvest_run_with_link_and_stimulus(harvested, tmp_path, capsys):
-    args = ["--out", str(tmp_path), "--dwell", "2.5", "--capture", "/dev/video9"]
+def test_probe_archive_drives_a_harvest_run_with_link_and_stimulus(harvested, tmp_path, capsys, monkeypatch):
+    calls = {}
+    monkeypatch.setattr(keying_mod, "from_device", fake_keys(calls))
+    args = ["--out", str(tmp_path), "--dwell", "2.5", "--capture", "/dev/video9", "--found-environment"]
     assert cli.main(["probe", "archive"] + args) == 0
+    assert harvested["keying"](Port(), ["Colorbars"]).key("Colorbars").material == "content:Colorbars/env:E1"
+    assert calls["keyed"] == [("1.0.0-rc.37", ["Colorbars"], "1080p30", "probe archive --found-environment")]
     assert isinstance(harvested["link"], Link) and harvested["player"] is not None
     assert harvested["config"].dwell_s == 2.5
     assert harvested["programs"] is None

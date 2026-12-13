@@ -33,6 +33,7 @@ __all__ = [
     "CODEFRAMES",
     "DARK_SUFFIX",
     "DECODERS",
+    "ENVIRONMENT",
     "GAP",
     "MJPEG_PIX_FMT",
     "PROGRAM_INFO",
@@ -43,6 +44,7 @@ __all__ = [
     "FrameReader",
     "FrameRow",
     "container_duration",
+    "recorded_firmware",
     "is_footage",
     "link",
     "listing",
@@ -76,6 +78,8 @@ MJPEG_PIX_FMT = "mjpeg"
 CAPTURE_PIX_FMTS = frozenset({CAPTURE_PIX_FMT, MJPEG_PIX_FMT})
 #: Metadata key saying the archive's chroma pair came back exchanged and is read put back.
 EXCHANGED = "chroma_exchanged"
+#: Metadata key holding the environment (firmware, format, settings digest, class) an archive was recorded in.
+ENVIRONMENT = "environment"
 #: Metadata key holding the device's own ``program info`` reply for the archived program.
 PROGRAM_INFO = "program_info"
 #: Planar 4:2:2 is the same samples deinterleaved into the canonical plane order.
@@ -105,6 +109,17 @@ DECODERS = {
 }
 #: Frames the automatic choice decodes both ways before trusting the GPU with an archive.
 PROBE_FRAMES = 8
+
+
+def recorded_firmware(meta: Mapping[str, Any]) -> str:
+    """The firmware an archive was recorded on: its environment's, else a name and firmware key's material."""
+    found = meta.get(ENVIRONMENT, {}).get("firmware")
+    if found:
+        return str(found)
+    for key in (meta, meta.get("key_previous") or {}):
+        if key.get("key_kind") == "name_firmware":
+            return str(key.get("key_material", "unknown"))
+    return "unknown"
 
 
 def stimulus_of(meta: Mapping[str, Any]) -> dict[str, Any]:
@@ -521,7 +536,7 @@ class FrameArchive:
         the same kind and, for footage, the same clip by digest.
         """
         meta = self.meta(program)
-        if meta is None or meta.get("key_digest") != key.digest:
+        if meta is None or not key.matches(meta):
             return False
         return stimulus is None or same_stimulus(stimulus_of(meta), stimulus)
 
@@ -538,6 +553,8 @@ class FrameArchive:
         payload = json.dumps(
             {
                 "program": program,
+                "key_kind": key.kind.value,
+                "key_material": key.material,
                 "key_digest": key.digest,
                 "luma": float(luma),
                 "created": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(),
@@ -557,7 +574,7 @@ class FrameArchive:
             verdict = json.loads(self.dark_path(program).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        return str(verdict.get("key_digest")) == key.digest
+        return key.matches(verdict)
 
     def darkened(self) -> dict[str, dict[str, Any]]:
         """Every recorded dark verdict, keyed by program name."""
@@ -614,6 +631,7 @@ class FrameArchive:
         schedule: Sequence[Mapping[str, Any]] | None = None,
         pix_fmt: str = CAPTURE_PIX_FMT,
         exchanged: Sequence[bool] | None = None,
+        environment: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Publish a recording as this program's archive: video, sidecar, then marker.
 
@@ -627,6 +645,7 @@ class FrameArchive:
         played; ``schedule`` lists each setpoint with the full state it was stepped from, and
         ``pix_fmt`` names the card format recorded, raw (FFV1) or the card's MJPEG; ``exchanged`` says
         per recording whether its chroma pair came back exchanged, which every part must agree on.
+        ``environment`` is the firmware, format, settings digest and class it was recorded in.
         A committed archive supersedes any earlier dark verdict for the program.
         """
         if not rows:
@@ -678,10 +697,8 @@ class FrameArchive:
             "data": data.name,
             "created": datetime.fromtimestamp(self.clock(), timezone.utc).isoformat(),
         }
-        if program_info is not None:
-            meta[PROGRAM_INFO] = dict(program_info)
-        if stimulus is not None:
-            meta[STIMULUS] = dict(stimulus)
+        given = {PROGRAM_INFO: program_info, STIMULUS: stimulus, ENVIRONMENT: environment}
+        meta.update({name: dict(value) for name, value in given.items() if value is not None})
         if schedule is not None:
             meta["schedule"] = [dict(entry) for entry in schedule]
         if sources is not None:
@@ -714,7 +731,7 @@ class FrameArchive:
     ) -> FrameReader | None:
         """Reader for a committed archive, or None when absent or keyed differently."""
         meta = self.meta(program)
-        if meta is None or (key is not None and meta.get("key_digest") != key.digest):
+        if meta is None or (key is not None and not key.matches(meta)):
             return None
         return FrameReader(
             self.files(program, meta)[0],

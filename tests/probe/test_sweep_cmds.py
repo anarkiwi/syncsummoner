@@ -16,7 +16,7 @@ from syncsummoner.compose import session as SS
 from syncsummoner.compose import timecode
 from syncsummoner.compose.evidence import DISAGREE, LANDED
 from syncsummoner.probe import archive as A
-from syncsummoner.probe import decoded
+from syncsummoner.probe import decoded, keying
 from syncsummoner.probe import locked as L
 from syncsummoner.probe import sweep_cmds
 from syncsummoner.probe.archive import FrameArchive
@@ -128,12 +128,32 @@ def test_sweep_collect_and_commit_build_the_archive(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(timecode, "clip_layout", lambda clip: timecode.ClipLayout(30, 40, 30))
 
     monkeypatch.setattr(A, "container_duration", lambda *a, **k: "0.2")
-    assert cli.main(["probe", "sweep", "commit", str(plan), "--archive", str(tmp_path / "a")]) == 0
+    monkeypatch.setattr(keying, "resolve", lambda _lib, name, **_kw: SimpleNamespace(digest=f"c-{name}"))
+    commit = ["probe", "sweep", "commit", str(plan), "--archive", str(tmp_path / "a")]
+    commit += ["--registry", str(tmp_path / "environments.json"), "--sources", str(tmp_path)]
+    assert cli.main(commit) == 1
+    assert "--settings" in capsys.readouterr().err, "takes that recorded no settings need the export"
+    (tmp_path / "settings.json").write_text(json.dumps({"entries": [{"k": 1, "t": 1, "v": 1}]}))
+    commit += ["--settings", str(tmp_path / "settings.json")]
+    assert cli.main(commit) == 1
+    assert "probe certify" in capsys.readouterr().err, "a fresh rig founds its class on request only"
+    assert cli.main(commit + ["--found-environment"]) == 0
     meta = FrameArchive(tmp_path / "a").meta("p")
-    assert meta["key_material"] == "rc4" and meta["stimulus"]["frames"] == 100
+    assert meta["key_material"] == "content:c-p/env:E1" and meta["stimulus"]["frames"] == 100
+    assert meta["environment"]["firmware"] == "rc4" and meta["environment"]["class"] == "E1"
     assert meta["stimulus"]["lead"] == 30, "the archive names the clip's own lead-in"
     assert meta["video"] == "p.ffconcat" and len(meta["parts"]) == len(chunks)
     assert (tmp_path / "a" / "c.mkv").is_symlink() and '"measured"' in capsys.readouterr().out
+
+
+def test_take_settings_come_from_the_takes_when_they_agree():
+    one, two = [{"k": 1, "t": 1, "v": 1}], [{"k": 1, "t": 1, "v": 0}]
+    rebooted = [{"k": 1, "t": 1, "v": 1}, {"k": 9, "t": 1, "v": 14}]
+    assert sweep_cmds.take_settings([{"settings": one}, {"settings": rebooted}], None) == one
+    with pytest.raises(ValueError, match="different device settings"):
+        sweep_cmds.take_settings([{"settings": one}, {"settings": two}], None)
+    with pytest.raises(ValueError, match="--settings"):
+        sweep_cmds.take_settings([], None)
 
 
 def test_collect_judges_and_keeps_rows(tmp_path, monkeypatch):

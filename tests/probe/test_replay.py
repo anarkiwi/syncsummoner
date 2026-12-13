@@ -34,7 +34,13 @@ class Reader:
 
     def __init__(self, frames, *, setpoints, firmware="1.0.0"):
         self.frames = list(frames)
-        self.meta = {"key_material": firmware, "width": SIZE[1], "height": SIZE[0], "frames": len(frames)}
+        self.meta = {
+            "key_kind": "name_firmware",
+            "key_material": firmware,
+            "width": SIZE[1],
+            "height": SIZE[0],
+            "frames": len(frames),
+        }
         self.widths = []
         self.rows = [
             FrameRow(frame=i, program="p", params=tuple([max(s, 0)] * 12), setpoint=s)
