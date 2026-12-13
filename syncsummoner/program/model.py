@@ -1,8 +1,9 @@
 """Per-program parameter model: the declarations, the bits each drives, and which bits a state leaves live.
 
 The netlist, its gate-level form and its observability conditions are built once and cached per
-program id, version, package digest and netlist source under ``SYNCSUMMONER_PROGRAM_CACHE``
-(default ``.program-cache``); every liveness query is then answered in-process from them.
+program id, version, package digest, netlist source and, from source, the digest of every VHDL file
+elaborated, under ``SYNCSUMMONER_PROGRAM_CACHE`` (default ``.program-cache``); every liveness query
+is then answered in-process from them.
 """
 
 from __future__ import annotations
@@ -134,7 +135,7 @@ class ProgramModel:
         self.tools = tools or hdl.Tools()
         self.source = source or ("rtl" if program.sources else "bitstream")
         root = Path(cache or os.environ.get("SYNCSUMMONER_PROGRAM_CACHE") or ".program-cache").resolve()
-        self.cache = root / program.key / f"{self.source}-{config}"
+        self.cache = root / program.key / self._slot()
         self._net: hdl.Netlist | None = None
         self._circuit: observe.Circuit | None = None
         self._conditions: dict[frozenset, observe.Conditions] = {}
@@ -185,6 +186,22 @@ class ProgramModel:
     def preset(self, name: str) -> np.ndarray:
         """Manual state of a factory preset."""
         return np.asarray(self.program.package.config.preset(name).values, dtype=np.int64)
+
+    def _slot(self) -> str:
+        """The cache directory of this netlist source and IO configuration.
+
+        A netlist from source also depends on the SDK core and common RTL and the program's VHDL, so
+        its directory carries their :func:`hdl.fingerprint`; a bitstream's depends only on the
+        package and the rev B pin map.
+        """
+        if self.source != "rtl":
+            return f"{self.source}-{self.config}"
+        if self.library.sdk is None:
+            raise hdl.ToolError("no Videomancer SDK to elaborate the program's VHDL against")
+        files = hdl.rtl_files(
+            self.library.sdk, self.program.package.config.core, self.config, self.program.sources
+        )
+        return f"rtl-{self.config}-{hdl.fingerprint(files)[:12]}"
 
     def _cached(self, kind_: str, key, compute):
         path = self.cache / f"{kind_}-{_hash(key)}.json"

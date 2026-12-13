@@ -74,8 +74,12 @@ A netlist of the program is built once per package and IO configuration:
 
 - **From source** (community and SDK programs whose `program_id` and version
   match a published TOML): GHDL analyses the SDK core's `program_top` entity,
-  the common RTL, the IO configuration package and the program's VHDL; the
-  Yosys GHDL plugin elaborates, flattens and keeps memories whole.
+  the IO configuration package, the common RTL and the program's VHDL, in the
+  order the SDK's `fpga/Makefile` lists them; the Yosys GHDL plugin elaborates,
+  flattens and keeps memories whole. The core comes from the SDK tree's layout:
+  the shared `fpga/core/rtl/{core_pkg,program_top}.vhd` with the core's
+  `fpga/core/<core>/rtl/core_select_pkg.vhd` (SDK 1.0.1-rc.1 on), or the
+  per-core `fpga/core/<core>/rtl/{core_pkg,program_top}.vhd` before it.
 - **From the bitstream** (programs with no published source): `iceunpack` and
   `icebox_vlog` decompile the package's bitstream for the IO configuration into
   the whole chip's netlist, named by the rev B pin map. Icarus then simulates
@@ -248,7 +252,10 @@ it. `--method bdd|sat|ternary` on the `program` commands forces one.
 
 The netlist, `gates.json` and the conditions (`observe.json`) are cached under
 `SYNCSUMMONER_PROGRAM_CACHE` (default `.program-cache/`, gitignored), keyed by
-program id, version, package digest, netlist source and IO configuration. Step
+program id, version, package digest, netlist source and IO configuration; a
+netlist from source also by a digest of every VHDL file analysed, so a new SDK
+or program source builds afresh. A bitstream's netlist depends only on the
+package and the rev B pin map. Step
 verdicts are cached there by their exact ties. Conditions, resolutions and
 bypasses also carry the revision of the liveness rules (`observe.RULES`), so a
 change to the rules never reads what the old ones derived.
@@ -316,7 +323,8 @@ card `programs/` directory.
 
 The `hdl` Docker stage installs a pinned OSS CAD Suite (Yosys, GHDL with its
 Yosys plugin, IceStorm, Icarus) and the SDK and community sources at pinned
-commits. The lint, test and runtime targets build on it. Outside Docker, set
+commits, with the last per-core SDK at `SYNCSUMMONER_SDK_PER_CORE` for the
+tests of that layout. The lint, test and runtime targets build on it. Outside Docker, set
 `SYNCSUMMONER_HDL_BIN` to the suite's `bin`.
 
 ## Gating and the covering sweep

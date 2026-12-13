@@ -15,6 +15,10 @@ from syncsummoner.program.vmprog import read_package
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "program"
 SDK = Path(os.environ.get("SYNCSUMMONER_SDK", "captures/upstream/videomancer-sdk")).resolve()
+#: The last SDK with a ``core_pkg`` and ``program_top`` per core, where the image has one.
+SDK_PER_CORE = Path(
+    os.environ.get("SYNCSUMMONER_SDK_PER_CORE", "captures/upstream/videomancer-sdk-per-core")
+).resolve()
 
 needs_sdk = pytest.mark.skipif(not (SDK / "tools").is_dir(), reason="Videomancer SDK not installed")
 needs_hdl = pytest.mark.skipif(not hdl.Tools().available(), reason="HDL tools not installed")
