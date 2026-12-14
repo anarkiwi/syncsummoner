@@ -531,8 +531,10 @@ instead of a fresh archive:
 
 ```sh
 ss probe certify select --archive captures/archive-bw --archive captures/archive-colour -o battery.json
-ss probe certify capture battery.json --out certify/ --source-host pi@videopi   # rig, about an hour
-ss probe certify compare certify/ --archive captures/archive-bw --archive captures/archive-colour -o report.json
+ss probe certify capture battery.json --out certify/ --source-host pi@videopi   # rig, about an hour each
+ss probe certify capture battery.json --out certify-run2/ --source-host pi@videopi
+ss probe certify compare certify/ --run certify-run2/ --archive captures/archive-bw --archive captures/archive-colour \
+  --profiles captures/profiles -o report.json
 ss probe certify admit report.json --registry environments.json --class E1
 ```
 
@@ -557,7 +559,8 @@ canary's archived plan, copied under `certify/<archive>/`, as `probe sweep captu
 each take waiting the settle its archived take waited. Nothing is written into an archive. A canary
 already collected is skipped, so a stopped run resumes; `--program NAME --again` captures one again.
 
-`compare` is offline and exits 1 unless every canary matches its archive. `admit` joins the device's
+`compare` is offline and exits 1 unless every gating canary's effects match its archived profile's,
+within the noise between the runs ([upgrade.md](upgrade.md#5-certify-rig-about-two-hours)). `admit` joins the device's
 environment, as `capture` recorded it, to the class, refusing one the battery's archives were not recorded
 in (`probe rekey` puts the class in each archive); otherwise it exits 1 and prints the failing channels
 and the archived programs they put in doubt (`affected`), which are the ones to archive again. A

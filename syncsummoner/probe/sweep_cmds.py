@@ -409,22 +409,31 @@ def take_settings(befores: list[dict], given: str | None) -> list[dict]:
     return list(befores[0]["settings"])
 
 
-def _sweep_commit_cmd(args: argparse.Namespace) -> int:
-    """Join a program's collected sweep takes into its archive, keyed on content and environment class."""
+def commit_plan(
+    plan: str | Path,
+    archive_dir: str | Path,
+    config: Any,
+    *,
+    settings: list[dict] | None = None,
+    registry: str | Path | None = None,
+    sources: str | None = None,
+    found_environment: bool = False,
+) -> dict:
+    """Join the collected takes of ``plan`` into the archive at ``archive_dir``; the committed listing.
+
+    ``settings`` stand in for the device settings the takes recorded; the class is keyed in ``registry``.
+    """
     import hashlib
 
-    from syncsummoner.compose.render import RenderConfig
     from syncsummoner.compose.timecode import clip_layout
     from syncsummoner.probe import decoded
     from syncsummoner.probe.archive import FrameArchive
     from syncsummoner.probe.environment import Environment, Registry
-    from syncsummoner.probe.keying import library_of, session_keys
     from syncsummoner.probe.locked import commit_sweep, read_plan
 
-    chunks, said = read_plan(args.plan)
-    config = RenderConfig.for_format(args.format, strip_px=args.strip_px)
+    chunks, said = read_plan(plan)
     program = said["program"]
-    takes = [take_path(Path(args.plan).parent, program, k) for k in range(len(chunks))]
+    takes = [take_path(Path(plan).parent, program, k) for k in range(len(chunks))]
     unmeasured = [str(t) for t in takes if not settle_measured(t)]
     if unmeasured:
         raise ValueError(
@@ -436,18 +445,18 @@ def _sweep_commit_cmd(args: argparse.Namespace) -> int:
     firmware = {str(a["before"]["firmware"]) for a in good}
     if len(firmware) != 1:
         raise ValueError(f"{program}'s takes ran on firmware {sorted(firmware)}")
-    settings = take_settings([a["before"] for a in good], args.settings)
-    keys = session_keys(
+    settings = list(settings) if settings is not None else take_settings([a["before"] for a in good], None)
+    keys = keying.session_keys(
         [program],
-        environment=Environment.from_device(firmware.pop(), args.format, settings),
-        registry=Registry.load(args.registry),
-        library=library_of(args.sources),
-        found=args.found_environment,
+        environment=Environment.from_device(firmware.pop(), config.timing, settings),
+        registry=Registry.load(registry),
+        library=keying.library_of(sources),
+        found=found_environment,
         settings=settings,
         reason="probe sweep commit --found-environment",
         program_ids={program: info["id"]} if (info := good[0].get("program_info") or {}).get("id") else None,
     )
-    archive = FrameArchive(args.archive)
+    archive = FrameArchive(archive_dir)
     archive.directory.mkdir(parents=True, exist_ok=True)
     clip = Path(said["source"])
     shown = archive.directory / clip.name
@@ -467,7 +476,7 @@ def _sweep_commit_cmd(args: argparse.Namespace) -> int:
         "lead": clip_layout(clip).lead,
         "source": str(clip),
     }
-    meta = commit_sweep(
+    return commit_sweep(
         archive,
         program,
         keys.key(program),
@@ -479,6 +488,21 @@ def _sweep_commit_cmd(args: argparse.Namespace) -> int:
         program_info=good[0].get("program_info"),
         stimulus=stimulus,
         environment=keys.record(),
+    )
+
+
+def _sweep_commit_cmd(args: argparse.Namespace) -> int:
+    """Join a program's collected sweep takes into its archive, keyed on content and environment class."""
+    from syncsummoner.compose.render import RenderConfig
+
+    meta = commit_plan(
+        args.plan,
+        args.archive,
+        RenderConfig.for_format(args.format, strip_px=args.strip_px),
+        settings=keying.read_settings(args.settings) if args.settings else None,
+        registry=args.registry,
+        sources=args.sources,
+        found_environment=args.found_environment,
     )
     print(
         json.dumps({k: meta[k] for k in ("program", "frames", "measured", "key_material", "video")}, indent=1)

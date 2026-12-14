@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 import numpy as np
 
 from syncsummoner.probe import certify_compare as cc
+from syncsummoner.probe import certify_effects as ce
 from syncsummoner.progress import LOG, human, stage, track
 
 __all__ = [
@@ -684,13 +685,14 @@ def shortfall(missing: Sequence[str], failing: Sequence[int], judged: int, archi
 def attribute(battery: Mapping[str, Any], canaries: Sequence[dict]) -> dict:
     """Which channels failed and which archived programs that puts in doubt.
 
-    An element fails when a failing canary exercises it and no passing canary does; a failing canary all of
-    whose elements a passing one clears fails on its own program. Passthru failing puts every program
-    in doubt.
+    Only gating canaries count. An element fails when a failing canary exercises it and no passing one does;
+    a failing canary all of whose elements a passing one clears fails on its own program. Passthru failing
+    puts every program in doubt.
     """
-    passing = {e for c in canaries if c["ok"] for e in c["elements"]}
+    gating = [c for c in canaries if c.get("gating", True)]
+    passing = {e for c in gating if c["ok"] for e in c["elements"]}
     suspects: dict[str, list[str]] = {}
-    for c in canaries:
+    for c in gating:
         if c["ok"]:
             continue
         mine = [e for e in c["elements"] if e not in passing] or [f"program:{c['program']}"]
@@ -713,53 +715,97 @@ def attribute(battery: Mapping[str, Any], canaries: Sequence[dict]) -> dict:
     return {"channels": channels, "suspects": suspects, "affected": sorted(affected)}
 
 
-def compare(
-    certify_dir: str | Path, roots: Sequence[Root] = (), *, features: Callable[[str | Path, bool], Any]
-) -> dict:
-    """The certification report of the takes under ``certify_dir`` against their archives."""
-    from syncsummoner.probe.sweep_cmds import take_path  # pylint: disable=import-outside-toplevel
+def runs_of(certify: str | Path | Sequence[str | Path]) -> list[Path]:
+    """One certify directory, or several captures of one battery, as a list."""
+    return [Path(certify)] if isinstance(certify, (str, Path)) else [Path(d) for d in certify]
 
-    out = Path(certify_dir)
-    battery = read_json(out / "battery.json")
+
+def canaries_of(battery: Mapping[str, Any], roots: Sequence[Root]) -> list[Candidate]:
+    """The battery's canaries, their archived takes read from ``roots`` where one is given."""
     by_label = {r.label: r for r in roots}
-    floor = battery["floor"]
-    limit = cc.tolerance(floor)
-    results = []
-    for raw in track(battery["canaries"], desc="compare", unit="canary"):
+    out = []
+    for raw in battery["canaries"]:
         canary = Candidate.from_dict(raw)
         if canary.archive in by_label:
             root = by_label[canary.archive]
             canary = Candidate.from_dict(
                 {**raw, "takes": [str(root.takes / Path(t).name) for t in canary.takes]}
             )
-        certified = [take_path(out / canary.archive, canary.program, k) for k in range(len(canary.takes))]
-        with stage("compare", program=canary.program, archive=canary.archive) as said:
-            found = judge(canary, certified, limit=limit, features=features)
-            said.update(
-                ok=found["ok"], frames=found["frames"], judged=f"{found['judged']}/{found['settings']}"
-            )
-        results.append(found)
-    env_path = out / "environment.json"
-    env = read_json(env_path) if env_path.is_file() else {}
-    doctor_path = out / "doctor.json"
-    doctor = read_json(doctor_path) if doctor_path.is_file() else None
+        out.append(canary)
+    return out
+
+
+def compare(
+    certify: str | Path | Sequence[str | Path],
+    roots: Sequence[Root] = (),
+    *,
+    features: Callable[[str | Path, bool], Any],
+    effects: ce.Effects | None = None,
+) -> dict:
+    """The certification report of one or more certify runs of a battery against their archives.
+
+    With ``effects``, each gating canary is judged on its measured effects and the pixel comparison is kept
+    as information; without, a single run is judged on its pixels.
+    """
+    from syncsummoner.probe.sweep_cmds import take_path  # pylint: disable=import-outside-toplevel
+
+    runs = runs_of(certify)
+    if effects is None and len(runs) > 1:
+        raise ValueError("several certify runs are judged on their effects: give the archived profiles")
+    battery = read_json(runs[0] / "battery.json")
+    for run in runs[1:]:
+        other = read_json(run / "battery.json")
+        if [(c["program"], c["archive"]) for c in other["canaries"]] != [
+            (c["program"], c["archive"]) for c in battery["canaries"]
+        ]:
+            raise ValueError(f"{run} captured another battery than {runs[0]}")
+    floor = battery["floor"]
+    limit = cc.tolerance(floor)
+    canaries = canaries_of(battery, roots)
+    pixels: list[list[dict]] = []
+    for canary in track(canaries, desc="compare", unit="canary"):
+        mine = []
+        for run in runs:
+            certified = [take_path(run / canary.archive, canary.program, k) for k in range(len(canary.takes))]
+            with stage("pixels", program=canary.program, archive=canary.archive, run=run.name) as said:
+                found = judge(canary, certified, limit=limit, features=features)
+                said.update(
+                    ok=found["ok"], frames=found["frames"], judged=f"{found['judged']}/{found['settings']}"
+                )
+            mine.append(found)
+        pixels.append(mine)
+    envs = [
+        read_json(run / "environment.json") if (run / "environment.json").is_file() else {} for run in runs
+    ]
+    if effects is None:
+        results = [{**p[0], "criterion": "pixels", "gating": True} for p in pixels]
+    else:
+        results = ce.judge_canaries(
+            canaries, runs, pixels, effects, envs, passthru=PASSTHRU, min_share=cc.MIN_SHARE
+        )
+    doctors = [read_json(run / "doctor.json") for run in runs if (run / "doctor.json").is_file()]
     blame = attribute(battery, results)
-    problems = [f"{c['program']}: {c['reason']}" for c in results if not c["ok"]]
-    if not env:
+    problems = [f"{c['program']}: {c['reason']}" for c in results if c["gating"] and not c["ok"]]
+    if not any(c["gating"] for c in results):
+        problems.append("no canary's effects could be judged")
+    if not all(envs):
         problems.append("no device environment was recorded at capture")
-    elif not env.get("stable"):
+    elif not all(e.get("stable") for e in envs):
         problems.append("the device's firmware or settings changed during the battery")
-    if doctor is not None and not doctor.get("ok"):
+    elif any(e["before"] != envs[0]["before"] for e in envs):
+        problems.append("the certify runs ran under different device environments")
+    if any(not d.get("ok") for d in doctors):
         problems.append("the loop check failed")
     return {
         "schema": BATTERY_SCHEMA,
-        "certify": str(out.resolve()),
+        "certify": str(runs[0].resolve()),
+        "runs": [str(r.resolve()) for r in runs],
         "archives": battery["archives"],
         "verdict": "fail" if problems else "pass",
         "problems": problems,
-        "environment": env.get("before"),
-        "environment_stable": bool(env.get("stable")),
-        "doctor_ok": None if doctor is None else bool(doctor.get("ok")),
+        "environment": envs[0].get("before"),
+        "environment_stable": all(e.get("stable") for e in envs),
+        "doctor_ok": None if not doctors else all(bool(d.get("ok")) for d in doctors),
         "floor": floor,
         "tolerance": dict(zip(cc.PLANES, limit)),
         "criterion": {
@@ -768,6 +814,17 @@ def compare(
             "margin": cc.MARGIN,
             "min_frames": cc.MIN_FRAMES,
             "min_share": cc.MIN_SHARE,
+            "effects": (
+                None
+                if effects is None
+                else {
+                    "statistic": "per measure, the median over settings of |archived - run|, the best run's",
+                    "measures": list(ce.MEASURES),
+                    "noise_margin": ce.NOISE_MARGIN,
+                    "spread_floor": ce.SPREAD_FLOOR,
+                    "profiles": str(effects.profiles),
+                }
+            ),
         },
         "canaries": results,
         **blame,
@@ -864,20 +921,18 @@ def _compare_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.compose.render import RenderConfig  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe import decoded  # pylint: disable=import-outside-toplevel
 
-    spec = decoded.Spec.of(RenderConfig.for_format(args.format, strip_px=args.strip_px))
-    report = compare(args.certify, [Root.of(a) for a in args.archive], features=_features(spec, args.workers))
+    config = RenderConfig.for_format(args.format, strip_px=args.strip_px)
+    report = compare(
+        args.certify + args.run,
+        [Root.of(a) for a in args.archive],
+        features=_features(decoded.Spec.of(config), args.workers),
+        effects=ce.Effects.of(
+            args.profiles, config=config, sources=args.sources, jobs=args.jobs, work=args.work
+        ),
+    )
     write_json(args.out, report)
     for c in report["canaries"]:
-        (LOG.info if c["ok"] else LOG.error)(
-            "%s (%s): %s; %d frames, %d/%d settings judged, worst low quantile %s",
-            c["program"],
-            c["archive"],
-            "pass" if c["ok"] else f"FAIL: {c['reason']}",
-            c["frames"],
-            c["judged"],
-            c["settings"],
-            c["worst_low"],
-        )
+        (LOG.info if c["ok"] or not c["gating"] else LOG.error)("%s", ce.verdict_line(c))
     for k, v in report["channels"].items():
         LOG.info("channel %s (%s): %s %s", k, v["name"], v["status"], ", ".join(v["failing"]))
     print(args.out)
@@ -919,8 +974,15 @@ def add_parser(probe_sub: Any) -> None:
     run.add_argument("--no-doctor", action="store_true", help="skip the loop check before the battery")
     run.set_defaults(func=_capture_cmd)
     judge_ = sub.add_parser("compare", help="judge the certify takes against their archives, offline")
-    judge_.add_argument("certify", help="the certify directory")
+    judge_.add_argument("certify", nargs="+", help="the certify directories: one battery captured N times")
+    judge_.add_argument("--run", action="append", default=[], help="another certify directory (repeatable)")
     judge_.add_argument("--archive", action="append", default=[], help="an archive directory (repeatable)")
+    judge_.add_argument("--profiles", required=True, help="the archive's profiles, whose effects are judged")
+    judge_.add_argument(
+        "--work", help="measure each run's effects under <work>/<run name>; default <run>/effects"
+    )
+    judge_.add_argument("--sources", help="release files keying the scratch commits, as `probe sweep commit`")
+    judge_.add_argument("--jobs", type=int, default=1, help="programs measured at once")
     judge_.add_argument("-o", "--out", required=True, help="the report to write")
     judge_.set_defaults(func=_compare_cmd)
     join = sub.add_parser("admit", help="join the certified environment to a class if every canary passed")

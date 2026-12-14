@@ -14,7 +14,6 @@ import pytest
 from syncsummoner import cli
 from syncsummoner.probe import certify as C
 from syncsummoner.probe import certify_compare as cc
-from syncsummoner.probe import decoded
 from syncsummoner.probe import locked as L
 from syncsummoner.probe import sweep_cmds
 from syncsummoner.probe.archive import MJPEG_PIX_FMT, FrameRow
@@ -524,11 +523,7 @@ def test_the_certify_commands_end_to_end(tmp_path, monkeypatch, capsys):
     archives = [x for r in roots for x in ("--archive", str(r.frames.parent))]
     assert cli.main(["probe", "certify", "select", *archives, "-o", str(tmp_path / "b.json")]) == 0
     assert "uncovered: none" in capsys.readouterr().out
-    monkeypatch.setattr(
-        decoded, "features", lambda path, _spec, workers=None, store=True: features(path, store)
-    )
-    report = tmp_path / "report.json"
-    assert cli.main(["probe", "certify", "compare", str(out), *archives, "-o", str(report)]) == 0
+    report = C.write_json(tmp_path / "report.json", C.compare(out, roots, features=features))
     registry = tmp_path / "environments.json"
     reg = Registry(registry)
     reg.found(Environment("1.0.2-rc.9", "1080p30", "abc"), reason="archive")
@@ -539,7 +534,9 @@ def test_the_certify_commands_end_to_end(tmp_path, monkeypatch, capsys):
         == 0
     )
     assert json.loads(capsys.readouterr().out)["admitted"]
-    failed = C.write_json(tmp_path / "failed.json", {**json.loads(report.read_text()), "verdict": "fail"})
+    failed = C.write_json(
+        tmp_path / "failed.json", {**json.loads(report.read_text(encoding="utf-8")), "verdict": "fail"}
+    )
     assert (
         cli.main(["probe", "certify", "admit", str(failed), "--registry", str(registry), "--class", "E1"])
         == 1

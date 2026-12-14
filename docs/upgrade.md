@@ -129,14 +129,37 @@ Both must pass before certifying ([rig.md](rig.md#bring-up-checks)). Check that 
 and HDMI Output Mode came through the flash: they are part of the settings digest, so a
 changed setting is a new environment.
 
-## 5. Certify (rig, about an hour)
+## 5. Certify (rig, about two hours)
 
 ```sh
 ss probe certify select $(printf -- '--archive %s ' $ARCHIVES) -o $NEW/battery.json
 ss probe certify capture $NEW/battery.json --out $NEW/certify --source-host pi@videopi
-ss probe certify compare $NEW/certify $(printf -- '--archive %s ' $ARCHIVES) -o $NEW/certify/report.json
+ss probe certify capture $NEW/battery.json --out $NEW/certify-run2 --source-host pi@videopi
+ss probe certify compare $NEW/certify --run $NEW/certify-run2 $(printf -- '--archive %s ' $ARCHIVES) \
+  --profiles captures/profiles --jobs 4 -o $NEW/certify/report.json
 ss probe certify admit $NEW/certify/report.json --class $CLASS
 ```
+
+The battery is captured twice, into two directories, as two independent `capture` runs.
+`compare` judges each canary on what the archive is used for, its effects: each run's takes
+are committed into a scratch archive under `<run>/effects/<archive>/` (`--work DIR` puts them
+under `DIR/<run name>/` instead), keyed in a scratch registry founded there, and measured as
+`probe effects` measures the archive, into a copy of the program's profile. Re-running
+`compare` reuses what it already committed and measured.
+
+Per canary and per measure, intensity and colour, over the settings the archived profile and
+a run share:
+
+- distance: the median over settings of |archived - run|; the best run's counts;
+- noise: the largest such median between two runs (0 with one run);
+- tolerance: the larger of twice the noise and 5% of the archived p10-p90 spread.
+
+A canary passes when the best run is within tolerance on both measures, and when a run
+measured at least 80% of the archived settings. Spearman's rho per run and the safety flags
+that flip (blank, static, flashing, red flashing) are reported and do not gate. The pixel
+comparison against the archived takes is kept in the report as information: a firmware that
+changes the video chain changes pixels without changing effects. Passthru, and a canary whose
+profile holds no effects for its clip, are reported as `informational` and do not gate.
 
 - **Passes**: the new environment joins `$CLASS` in the registry, with the report recorded as
   its certificate. Go to step 6.
@@ -198,5 +221,5 @@ before going back: presets saved on a newer firmware may be unreadable on the ol
 | 1–2 fetch, diff, plan | CPU | minutes |
 | 3 flash, install, verify | rig | under an hour |
 | 4 bring-up | rig | minutes |
-| 5 certify | rig | about an hour |
+| 5 certify | rig | about two hours |
 | 6 archive the difference | rig, then CPU | a few minutes a take, two takes a program; then refit and effects |
