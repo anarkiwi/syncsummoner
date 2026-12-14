@@ -282,7 +282,7 @@ def verify(shell: Any, into: Path) -> dict[str, Any]:
     rows = json.loads((mirror / MANIFEST).read_text())["programs"]
     expected = {device_name(row) for row in rows}
     image = into / "firmware" / release["firmware"]["asset"]
-    builtins = {p.name for p in Library.of([image]).every if not p.folder}
+    builtins = {p.name for p in Library.of([image]).every}
     listed = set(shell.programs())
     version = str(shell.version()).strip()
     held = card_files(shell)
