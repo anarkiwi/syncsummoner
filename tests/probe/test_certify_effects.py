@@ -218,32 +218,43 @@ def test_the_pipeline_commits_measures_and_judges_each_run_once(tmp_path):
     assert [c["ok"] for c in again["canaries"]] == [c["ok"] for c in report["canaries"]]
 
 
-def test_a_run_missing_takes_is_left_out_and_runs_must_share_a_battery(tmp_path):
-    roots, _, runs, features, profiles = staged(tmp_path, profiled=("Lin",))
+def test_run_effects_says_why_a_run_has_nothing_to_measure(tmp_path):
+    _, _, runs, _, profiles = staged(tmp_path, profiled=("Lin",))
+    rig = ce.Effects(
+        profiles=profiles, commit=Fakes({}).commit, measure=Fakes({}).measure, work=tmp_path / "w"
+    )
     plan = runs[1] / "archive-colour" / "sweep-Lin.json"
     L.rows_path(sweep_cmds.take_path(plan.parent, "Lin", 0)).unlink()
+    said = ce.run_effects(runs[1], "archive-colour", ["Lin"], rig, settings=None)
+    assert said["Lin"].startswith("takes not collected")
+    plan.unlink()
+    said = ce.run_effects(runs[1], "archive-colour", ["Lin"], rig, settings=None)
+    assert said["Lin"].startswith("no sweep plan")
+    assert not (tmp_path / "w" / "certify-run2" / "archive-colour" / "archive").exists()
+
+
+def test_a_run_measured_on_another_clip_kind_is_not_judged(tmp_path):
+    roots, _, runs, features, profiles = staged(tmp_path, profiled=("Lin",))
     fakes = Fakes({})
     rig = ce.Effects(profiles=profiles, commit=fakes.commit, measure=fakes.measure, work=tmp_path / "w")
-    report = C.compare(runs, roots, features=features, effects=rig)
-    lin = next(c for c in report["canaries"] if c["program"] == "Lin")
-    assert lin["ok"] and lin["effects"]["unmeasured"][1].startswith("takes not collected")
-    assert (tmp_path / "w" / "certify" / "archive-colour" / "measured" / "Lin.json").is_file()
+    first = C.compare(runs[:1], roots, features=features, effects=rig)
+    assert all(c["ok"] for c in first["canaries"] if c["gating"])
     measured = tmp_path / "w" / "certify" / "archive-colour" / "measured" / "Lin.json"
     C.write_json(measured, {**json.loads(measured.read_text(encoding="utf-8")), "kind": "bw"})
-    lin = next(
-        c for c in C.compare(runs, roots, features=features, effects=rig)["canaries"] if c["program"] == "Lin"
-    )
-    assert not lin["ok"] and lin["effects"]["unmeasured"][0] == "measured on a bw clip"
-    plan.unlink()
-    assert ce.run_effects(runs[1], "archive-colour", ["Lin"], rig, settings=None)["Lin"].startswith(
-        "no sweep plan"
-    )
+    report = C.compare(runs[:1], roots, features=features, effects=rig)
+    verdict = {c["program"]: c for c in report["canaries"]}["Lin"]["effects"]
+    assert verdict["unmeasured"] == ["measured on a bw clip"] and verdict["judged_runs"] == []
+
+
+def test_runs_must_share_a_battery_and_several_need_profiles(tmp_path):
+    roots, _, runs, features, profiles = staged(tmp_path, profiled=("Lin",))
+    rig = ce.Effects(profiles=profiles, commit=Fakes({}).commit, measure=Fakes({}).measure)
+    with pytest.raises(ValueError, match="archived profiles"):
+        C.compare(runs, roots, features=features)
     battery = json.loads((runs[1] / "battery.json").read_text(encoding="utf-8"))
     C.write_json(runs[1] / "battery.json", {**battery, "canaries": battery["canaries"][:1]})
     with pytest.raises(ValueError, match="another battery"):
         C.compare(runs, roots, features=features, effects=rig)
-    with pytest.raises(ValueError, match="archived profiles"):
-        C.compare(runs, roots, features=features)
 
 
 def test_runs_under_different_environments_or_no_judged_canary_fail(tmp_path):
