@@ -97,6 +97,18 @@ def test_a_link_that_stays_down_stops_the_install(up, old):
         cardsync.apply(card_of(old, drops=1), up / "card" / "programs", steps, held={})
 
 
+def test_a_refused_write_is_sent_again_and_one_that_keeps_failing_stops(up, old):
+    mirror = up / "card" / "programs"
+    steps = cardsync.plan(mirror, old)
+    shell, pauses = card_of(old, refusals=2), []
+    result = cardsync.apply(shell, mirror, steps, held=cardsync.card_files(shell), sleep=pauses.append)
+    assert result["refused_writes"] == 2 and pauses == [2.0, 2.0] and result["link_drops"] == 0
+    for rel, path in cardsync.mirror_files(mirror).items():
+        assert shell.files[f"sd:/programs/{rel}"] == path.read_bytes()
+    with pytest.raises(cardsync.InstallError, match="refused the write.*re-run to resume"):
+        cardsync.apply(card_of(old, refusals=9), mirror, steps, held={}, attempts=3, sleep=pauses.append)
+
+
 def test_a_short_upload_is_caught_by_stat(up, old):
     steps = cardsync.plan(up / "card" / "programs", old)
     with pytest.raises(cardsync.InstallError, match="card holds"):
