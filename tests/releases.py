@@ -10,7 +10,7 @@ import struct
 import urllib.error
 import zipfile
 
-from pyvmancer.errors import TransportError, VmancerError
+from pyvmancer.errors import ShellError, TransportError, VmancerError
 
 from tests.device.test_manifest import config, package
 
@@ -169,11 +169,11 @@ def github(*, firmware=FIRMWARE, lzx=None, others=None):
 class FakeCard:
     """The card's ``sd:/`` over ``fs`` verbs, a firmware version and a program list."""
 
-    def __init__(self, files=None, *, version="1.0.2", programs=(), drops=0, short=False):
+    def __init__(self, files=None, *, version="1.0.2", programs=(), drops=0, short=False, refusals=0):
         self.files = {f"sd:/programs/{k}": bytes(v) for k, v in (files or {}).items()}
         self.dirs = {"sd:/programs"} | {posixpath.dirname(p) for p in self.files}
         self.version_text, self.listed = version, list(programs)
-        self.drops, self.short = drops, short
+        self.drops, self.short, self.refusals = drops, short, refusals
         self.puts: list[str] = []
         self.removed: list[str] = []
         self.closed = False
@@ -201,6 +201,9 @@ class FakeCard:
         return {"size": len(self.files[path])}
 
     def put_file(self, path, data):
+        if self.refusals:
+            self.refusals -= 1
+            raise ShellError(1476395015, "write failed rc=0x1C000007 wrote 0/64 at 4096", f"fs put {path}")
         if self.drops:
             self.drops -= 1
             self.files[path] = bytes(data)[:3]

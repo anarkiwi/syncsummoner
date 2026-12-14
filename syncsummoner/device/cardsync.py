@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from pyvmancer.errors import TransportError, VmancerError
+from pyvmancer.errors import ShellError, TransportError, VmancerError
 from pyvmancer.shell import DEFAULT_AUTHOR
 
 from syncsummoner.program.library import DEFAULTS, ENV, Library
@@ -154,16 +154,39 @@ def reopener(
 
 
 class _Card:
-    """A shell that, on a dropped link, reopens and retries the operation that was in flight."""
+    """A shell that, on a dropped link, reopens and retries the operation that was in flight.
 
-    def __init__(self, shell: Any, reopen: Callable[[], Any] | None, attempts: int):
+    A write the device refuses part way (``ShellError``) is sent again after ``pause`` seconds: the card
+    refuses one now and then in a long run of puts and takes the same file again at once.
+    """
+
+    def __init__(
+        self,
+        shell: Any,
+        reopen: Callable[[], Any] | None,
+        attempts: int,
+        *,
+        pause: float = 2.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self.shell, self.reopen, self.attempts, self.drops = shell, reopen, attempts, 0
+        self.pause, self.sleep, self.refused = pause, sleep, 0
 
-    def run(self, what: str, operation: Callable[[Any], Any]) -> Any:
-        """``operation(shell)``, retried on a fresh shell after each dropped link."""
+    def run(self, what: str, operation: Callable[[Any], Any], *, resend: bool = False) -> Any:
+        """``operation(shell)``, retried on a fresh shell after each dropped link, and resent when refused."""
+        refused = 0
         while True:
             try:
                 return operation(self.shell)
+            except ShellError as err:
+                if not resend or refused + 1 >= self.attempts:
+                    raise InstallError(
+                        f"{what}: the device refused the write ({err}); re-run to resume"
+                    ) from err
+                refused += 1
+                self.refused += 1
+                LOG.warning("%s: the device refused the write (%s); sending it again", what, err)
+                self.sleep(self.pause)
             except TransportError as err:
                 self.drops += 1
                 if self.reopen is None or self.drops >= self.attempts:
@@ -204,13 +227,14 @@ def apply(
     held: dict[str, int],
     reopen: Callable[[], Any] | None = None,
     attempts: int = 6,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
     """Upload the plan's files (``manifest.json`` last, after any prune), each checked by ``fs stat``.
 
     ``held`` is the card's listing before the install, so only missing author directories are made and
     directories a prune empties are removed.
     """
-    card = _Card(shell, reopen, attempts)
+    card = _Card(shell, reopen, attempts, sleep=sleep)
     dirs = {posixpath.dirname(rel) for rel in steps.upload} - {""}
     present = {posixpath.dirname(rel) for rel in held} - {""}
     for directory in sorted(dirs - present):
@@ -219,7 +243,7 @@ def apply(
     done = 0
     with transfer(steps.bytes, desc="upload") as progress:
         for rel in files:
-            card.run(rel, _put(f"{CARD_ROOT}/{rel}", (mirror / rel).read_bytes()))
+            card.run(rel, _put(f"{CARD_ROOT}/{rel}", (mirror / rel).read_bytes()), resend=True)
             done += steps.sizes[rel]
             progress(done)
             LOG.debug("uploaded %s (%d bytes)", rel, steps.sizes[rel])
@@ -231,12 +255,18 @@ def apply(
             if not any(rel.startswith(f"{directory}/") for rel in kept):
                 card.run(f"rmdir {directory}", lambda s, d=directory: s.remove(f"{CARD_ROOT}/{d}"))
         if MANIFEST in steps.upload:
-            card.run(MANIFEST, _put(f"{CARD_ROOT}/{MANIFEST}", (mirror / MANIFEST).read_bytes()))
+            card.run(MANIFEST, _put(f"{CARD_ROOT}/{MANIFEST}", (mirror / MANIFEST).read_bytes()), resend=True)
             progress(done + steps.sizes[MANIFEST])
     if card.shell is not shell:
         with contextlib.suppress(Exception):
             card.shell.close()
-    return {"uploaded": steps.upload, "pruned": steps.prune, "bytes": steps.bytes, "link_drops": card.drops}
+    return {
+        "uploaded": steps.upload,
+        "pruned": steps.prune,
+        "bytes": steps.bytes,
+        "link_drops": card.drops,
+        "refused_writes": card.refused,
+    }
 
 
 def device_name(row: dict[str, Any]) -> str:

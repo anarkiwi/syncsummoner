@@ -103,8 +103,9 @@ ss upgrade verify $NEW                                 # firmware, program list,
 The dry run is offline: JSON listing each upload and why, plus what `--prune` would remove.
 With `--yes` it also uploads any file whose size on the card disagrees, prunes from the card's
 own listing (only `.vmprog` files and the author directories they leave empty), and sends the
-manifest last. It never skips a file because its size matches the new one. A link drop stops it
-with "re-run to resume". Re-running is safe.
+manifest last. It never skips a file because its size matches the new one. A dropped link is
+reopened and a write the device refuses is sent again, each a few times; past that it stops with
+"re-run to resume". Re-running is safe.
 
 `upgrade verify` is read-only. It checks the firmware version string exactly, the device's
 program list against the mirror manifest, and every file's size on the card (sizes only: the
