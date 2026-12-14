@@ -57,7 +57,8 @@ BUILTIN = vmprog("com.lzxindustries.passthru", "Passthru", "LZX")
 BLUR = vmprog("com.lzxindustries.blur", "Blur", "LZX")
 CRUSH = vmprog("com.boneoh.crush", "RGB Bit Crush", "boneoh")
 QUILT = vmprog("com.czartroniks.quilt", "Quilt", "czartroniks")
-FIRMWARE = uf2(b"\xff" * 300 + BUILTIN + b"\xff" * 40)
+RAMBEND = vmprog("com.codex.ram_bend", "Teletect RamBend", "teletect")
+FIRMWARE = uf2(b"\xff" * 300 + BUILTIN + b"\xff" * 40 + RAMBEND + b"\xff" * 40)
 OFFICIAL_MANIFEST = {
     "format_version": "1.0",
     "version": "1.0.14",

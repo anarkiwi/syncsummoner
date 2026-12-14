@@ -140,6 +140,9 @@ def installed(up):
 def test_verify_passes_a_device_running_the_release(up):
     report = cardsync.verify(installed(up), up)
     assert report["ok"] and report["firmware"] == {"expected": "1.0.2", "device": "1.0.2"}
+    card = installed(up)
+    card.listed = [*NAMES, "teletect/Teletect RamBend"]
+    assert cardsync.verify(card, up)["ok"], "a firmware program listed in its author's folder is no stranger"
 
 
 def test_verify_reports_each_kind_of_mismatch(up):

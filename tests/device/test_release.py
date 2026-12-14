@@ -58,7 +58,13 @@ def test_fetch_lays_out_the_card_both_libraries_install(tmp_path):
     sources = (tmp_path / "sources.txt").read_text().strip()
     assert sources == f"{tmp_path}/firmware/videomancer-1.0.2.uf2,{mirror}" == record["sources"]
     names = sorted(p.name for p in Library.of(sources.split(",")).programs)
-    assert names == ["Passthru", "boneoh/RGB Bit Crush", "czartroniks/Quilt", "lzx/Blur"]
+    assert names == [
+        "Passthru",
+        "boneoh/RGB Bit Crush",
+        "czartroniks/Quilt",
+        "lzx/Blur",
+        "teletect/Teletect RamBend",
+    ]
 
 
 def test_a_second_fetch_downloads_and_rebuilds_nothing(tmp_path):
