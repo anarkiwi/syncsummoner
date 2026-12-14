@@ -62,8 +62,9 @@ Judging next to a capture takes cores from it; run the judge under `nice` there.
 
 ## Certifying against an archive
 
-`probe certify compare` judges each canary's takes against the archived takes of the same plan, both
-read from their rows and their one decode. A clip frame shown under one setpoint in both is compared on
+`probe certify compare` gates on each canary's effects ([upgrade.md](upgrade.md#5-certify-rig-about-two-hours));
+the pixel comparison below is reported beside them as information. It compares each canary's takes with
+the archived takes of the same plan, both read from their rows and their one decode. A clip frame shown under one setpoint in both is compared on
 its calibration-size YUV (the last capture showing it on each side), as each plane's mean absolute
 difference in 8-bit levels. Each side is read in its clip's channel order by its own lead-in verdict
 (`<take>.chroma.json`); where either lead-in could not judge one, a black-and-white clip's, the certify
