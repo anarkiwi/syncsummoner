@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Iterator, Sequence
 
 import numpy as np
 
-from syncsummoner.progress import LOG
+from syncsummoner.progress import LOG, track
 
 from .host import DEFAULT_HOST, DEFAULT_TIMEOUT, Runner, ssh_runner, ssh_stream
 from .kmsplay import RECORD, REPLY, SEGMENT, read_exactly
@@ -41,6 +41,8 @@ DEFAULT_DIR = "/dev/shm/syncsummoner"
 DEFAULT_LOOP_FPS = 10.0
 #: Sized for one compressed loop or clip upload, which the per-command default cannot cover.
 UPLOAD_TIMEOUT = 300.0
+#: Bytes of a clip sent per ssh call, so each call stays inside its timeout on a slow link.
+UPLOAD_CHUNK = 32 << 20
 #: Measured ~10x on 565 codeframes, so the upload is bounded by the link, not the CPU.
 GZIP_LEVEL = 1
 RUNNING, STOPPED = "RUNNING", "STOPPED"
@@ -504,6 +506,8 @@ class KmsPlayer(Playout):
 class ClipPlayer(KmsPlayer):
     """Plays a clip decoded on the Pi, so the host pushes nothing per frame."""
 
+    upload_chunk: int = UPLOAD_CHUNK
+
     @property
     def clip_path(self) -> str:
         """Where the clip sits in tmpfs."""
@@ -523,12 +527,18 @@ class ClipPlayer(KmsPlayer):
         if self.remote_digest() == want:
             LOG.info("%s: the Pi already holds this clip (sha256 %s), so nothing is sent", path, want[:12])
             return 0
-        data = Path(path).read_bytes()
-        self._runner(f"mkdir -p {self.directory} && cat > {self.clip_path}", data)
+        size = Path(path).stat().st_size
+        part = f"{self.clip_path}.part"
+        self._runner(f"mkdir -p {self.directory} && rm -f {part} {self.clip_path}")
+        with open(path, "rb") as clip:
+            chunks = iter(lambda: clip.read(self.upload_chunk), b"")
+            for chunk in track(chunks, desc="upload", total=-(-size // self.upload_chunk), unit="chunk"):
+                self._runner(f"cat >> {part}", chunk)
+        self._runner(f"mv {part} {self.clip_path}")
         got = self.remote_digest()
         if got != want:
             raise PlayoutError(f"the Pi's copy of {path} hashes {got or 'to nothing'}, not {want}")
-        return len(data)
+        return size
 
     def source_args(self) -> str:
         """Decode the uploaded clip."""

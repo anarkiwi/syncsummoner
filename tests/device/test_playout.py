@@ -170,14 +170,19 @@ class ClipHost:
     """A Pi holding at most one clip, answering ``sha256sum`` of it; ``corrupt`` mangles what it stores."""
 
     def __init__(self, corrupt=False):
-        self.held, self.corrupt, self.sent = None, corrupt, 0
+        self.held, self.corrupt, self.sent, self.part, self.calls = None, corrupt, 0, b"", 0
 
     def __call__(self, command, data=None):
+        self.calls += 1
         if command.startswith("sha256sum"):
             return "" if self.held is None else f"{hashlib.sha256(self.held).hexdigest()}  clip.mkv"
-        if "cat >" in command:
+        if "rm -f" in command:
+            self.part, self.held = b"", None
+        if "cat >>" in command:
             self.sent += len(data)
-            self.held = data[::-1] if self.corrupt else data
+            self.part += data[::-1] if self.corrupt else data
+        if command.startswith("mv "):
+            self.held = self.part
         return ""
 
 
@@ -190,6 +195,16 @@ def test_a_clip_the_pi_already_holds_is_not_sent_again(tmp_path):
     assert player.upload(str(clip)) == 0 and host.sent == 6000
     clip.write_bytes(b"other" * 10)
     assert player.upload(str(clip)) == 50 and host.sent == 6050
+
+
+def test_a_clip_goes_in_chunks_each_one_ssh_call(tmp_path):
+    clip = tmp_path / "clip.mkv"
+    clip.write_bytes(bytes(range(256)) * 40)
+    host = ClipHost()
+    player = po.ClipPlayer(runner=host)
+    player.upload_chunk = 1000
+    assert player.upload(str(clip)) == 10240 and host.held == clip.read_bytes()
+    assert host.calls == 1 + 1 + 11 + 1 + 1
 
 
 def test_a_clip_that_arrives_different_is_a_playout_error(tmp_path):
