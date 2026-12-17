@@ -488,10 +488,13 @@ def rigged(sim, info, *, boots=(7, 7), cc_map=tuple(range(1, 13)), lose=None):
     shell.get_setting = lambda key: json.dumps({"key": key, "type": "uint32", "value": boots.pop(0)})
     shell.command, shell.modulation_status = command, status
     midi = types.SimpleNamespace(get_param=lambda p: offsets[p - 1], cc_map=list(cc_map))
+    played, prepared = [], []
     transport = types.SimpleNamespace(
-        device=types.SimpleNamespace(shell=shell, midi=midi), set_param=set_param
+        device=types.SimpleNamespace(shell=shell, midi=midi),
+        set_param=set_param,
+        prepare=lambda name: prepared.append((name, [n for n, _ in loads], len(played))),
+        prepared=prepared,
     )
-    played = []
 
     @contextlib.contextmanager
     def playing(*, fps, spans=None, heard=None):

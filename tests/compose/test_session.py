@@ -241,7 +241,7 @@ def test_a_session_loads_once_and_attributes_every_take_on_its_one_frame_line(
 def test_a_bypass_program_plays_no_passthru_at_all(monkeypatch, simulate, tmp_path):
     """A program whose bypass carries the strips is loaded once, before playout, and Passthru never."""
     _, rig, takes, _, found, proofs, loads = run_session(monkeypatch, simulate, tmp_path, dry=1, counts=[30])
-    assert [name for name, _ in loads] == ["Teletext"]
+    assert [name for name, _ in loads] == ["Teletext"] and not rig.transport.prepared
     assert "Passthru" not in json.dumps(json.loads(str(np.load(f"{takes[0].out}.wire.npz")["loads"])))
     assert ("midi", "monitor", "on") in rig.transport.device.shell.said
     assert found[0].complete and proofs[0].ok, proofs[0].lines()
@@ -253,6 +253,7 @@ def test_a_program_with_no_dry_control_has_passthru_only_at_the_sessions_ends(
     """Passthru carries the lead-in and the lead-out, the program loaded once between them for every take."""
     sim, rig, takes, _, found, proofs, loads = run_session(monkeypatch, simulate, tmp_path, dry=None)
     assert [name for name, _ in loads] == ["Passthru", "Teletext", "Passthru"]
+    assert rig.transport.prepared == [("Teletext", ["Passthru"], 0)], "author active before playout"
     timed = json.loads(str(np.load(f"{takes[0].out}.wire.npz")["loads"]))
     assert [x["program"] for x in timed] == ["Teletext", "Passthru"]
     assert timed[0]["t1_ns"] < sim.frames["t_ns"][2 * sim.lead]

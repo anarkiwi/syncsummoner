@@ -54,7 +54,7 @@ from syncsummoner.device.playout import ASKED, PlayoutError
 from syncsummoner.device.playout import SHOWN as PLAYED
 from syncsummoner.device.wire import Echoes, Poller, Sender, encoder, save_wire
 from syncsummoner.probe.decoded import CALIBRATION_SIZE
-from syncsummoner.progress import LOG, meter
+from syncsummoner.progress import LOG, meter, stage
 
 #: The program whose picture is its input, carrying the strips for a program with no dry control.
 PASSTHRU = "Passthru"
@@ -278,7 +278,7 @@ def locked_session(
 
     held: dict[str, Any] = {"recording": False, "loaded": None, "dry": dry, "info": None}
     if dry is None:
-        timed(PASSTHRU)
+        _under_passthru(rig, program, timed)
     else:
         held["info"] = timed(program)
     layout = _laid_out(
@@ -351,6 +351,13 @@ def locked_session(
             _save_take_wire(take, index, layout, wire, held, program=program, park=park, session=session)
         _leave(shell, held, booted, program)
     return [_take_record(index, layout, wire, held, park) for index in range(len(takes))]
+
+
+def _under_passthru(rig: Any, program: str, timed: Callable[[str], Any]) -> None:
+    """Load Passthru, then make ``program``'s author active so its load in the lead-in enumerates nothing."""
+    timed(PASSTHRU)
+    with stage("author", program=program):
+        rig.transport.prepare(program)
 
 
 def _keep_relock(program: str, dry: Any, log: np.ndarray, sends: np.ndarray, firmware: str | None) -> None:

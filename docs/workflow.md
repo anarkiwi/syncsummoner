@@ -711,7 +711,8 @@ ss audition score.yaml --source source.mkv --audio track.flac \
 An excerpt costs a program load, the lead-in and the excerpt. The program is
 loaded before playout and held dry through the lead-in by its bypass setting (a
 declared switch, or else any control setting, that leaves every other control dead in its HDL);
-one with none loads inside a Passthru lead-in ([evidence.md](evidence.md)). Each take logs the
+one with none loads inside a Passthru lead-in, its author made active under Passthru before playout
+so that load enumerates nothing ([evidence.md](evidence.md)). Each take logs the
 device-to-clip offset its events bound, its attribution summary, the evidence report (every write's
 landing frame, readback and receipt counts, and one line per parameter: acted upon
 or not, and why), then the take's picture report. A take whose capture driver lost
@@ -762,7 +763,7 @@ What happens, in order:
    to the Pi by hand — the source stays on the workstation, and the timecoded clip
    is the only thing that crosses, once per pass. It has to fit in the Pi's tmpfs,
    which is half its RAM.
-3. Passthru is loaded, recording starts, and the player starts the clip, which
+3. Passthru is loaded, the program's author made active, recording starts, and the player starts the clip, which
    opens on a strip-coded lead-in (`lead_in_s`, 20 s). The program is loaded
    inside the lead-in with the HDMI link dropped, and the pass waits for the
    transmitter to drive the session format within a 40 s budget; a load not done
