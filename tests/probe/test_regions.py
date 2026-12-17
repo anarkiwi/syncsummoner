@@ -302,3 +302,52 @@ def test_a_design_asks_for_no_more_settings_than_its_dimensions_have():
     values = {7: np.array([0, 1023]), 1: np.arange(0, 1024, 64), 2: np.arange(3)}
     assert R.distinct([7], values) == 2 and R.distinct([7, 1], values) == 32
     assert R.distinct([2], values) == 2 and R.distinct([], values) == 1
+
+
+def _static_argv(tmp_path, monkeypatch):
+    """`sweep regions` arguments for a program reading no parameter, its cover one state and no regime."""
+    argv = _regions_argv(tmp_path, monkeypatch)
+    state = [512] * 6 + [0] * 5 + [1023]
+    cover = {"states": [state], "status": [{}], "chosen": [], "stepped": {}, "steps": 0, "gating": {}}
+    Path(argv[argv.index("--cover") + 1]).write_text(json.dumps(cover), encoding="utf-8")
+    switch = Bypass(11, 1023, tuple(range(512, 1024)))
+    model = SimpleNamespace(resolution=lambda: {p: () for p in range(1, 13)}, bypass=lambda: switch)
+    monkeypatch.setattr("syncsummoner.program.model", lambda name: model)
+    joint = argv.index("--joint")
+    return argv[:joint] + argv[joint + 2 :], state
+
+
+@pytest.mark.parametrize("size", [["--settings", "64"], [], ["--budget-s", "900"]])
+def test_a_program_reading_nothing_is_planned_as_its_one_state_held(tmp_path, monkeypatch, size, capsys):
+    argv, state = _static_argv(tmp_path, monkeypatch)
+    argv = [a for a in argv if a not in ("--budget-s", "900")] + size
+    clip = tmp_path / "c.mkv"
+    if size != ["--budget-s", "900"]:
+        Path(f"{clip}.stimulus.json").write_text(
+            json.dumps({"stimulus": {"shot_frames": 45}}), encoding="utf-8"
+        )
+        argv = [str(clip) if a == "c.mkv" else a for a in argv]
+    assert cli.main(argv) == 0, capsys.readouterr()
+    chunks, said = L.read_plan(tmp_path / "sweep-p.json")
+    regions = said["regions"]
+    assert regions["settings"] == 1 and regions["per_regime"] == {"0": 1} and regions["dims"] == {"0": []}
+    assert regions["joint"] == 0 and regions["capacity"] >= 1
+    assert len(chunks) == 1 and chunks[0].states.tolist() == [state]
+    assert regions["hold_frames"]["min"] == regions["hold_frames"]["max"] == chunks[0].hold > 0
+    assert sorted(chunks[0].plan.tolist()) == [(0, p, v) for p, v in enumerate(state, start=1)]
+
+
+def test_regimes_are_the_chosen_states_else_the_one_state_of_a_cover_choosing_none():
+    assert R.regimes({"states": [[0] * 12] * 3, "chosen": [2, 0]}) == [2, 0]
+    assert R.regimes({"states": [[0] * 12], "chosen": []}) == [0]
+    assert R.regimes({"states": [], "chosen": []}) == []
+    assert R.region_dims({"states": [[0] * 12], "chosen": [], "stepped": {}}, {1: np.arange(4)}) == [[]]
+
+
+def test_regions_refuses_a_plan_with_no_settings(tmp_path, monkeypatch, capsys):
+    argv = _regions_argv(tmp_path, monkeypatch)
+    cover = Path(argv[argv.index("--cover") + 1])
+    cover.write_text(json.dumps({"states": [], "chosen": [], "stepped": {}}), encoding="utf-8")
+    joint = argv.index("--joint")
+    assert cli.main(argv[:joint] + argv[joint + 2 :]) != 0
+    assert "no settings to plan" in capsys.readouterr().err

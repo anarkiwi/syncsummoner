@@ -155,6 +155,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         fill,
         guard_frames,
         region_dims,
+        regimes,
         second_order,
         shot_slots,
         slots,
@@ -182,7 +183,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
     overhead_s = sum(ends) / config.fps + config.tail_s
     values = {p: representatives(m, p, bits) for p, bits in m.resolution().items() if bits}
     states = np.asarray(record["states"], dtype=np.int64)
-    chosen = [int(i) for i in record["chosen"]]
+    chosen = regimes(record)
     kept = without_bypass(values, m.bypass())
     dims = region_dims(record, kept)
     extra = np.zeros((0, PARAM_COUNT), dtype=np.int64)
@@ -190,9 +191,9 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         extra = np.r_[extra, joint(states[chosen[:1]], selector, mover, values)[1:]]
     if shot is None and args.budget_s is not None:
         placed = slots(ti, edges, guard=guard, budget_s=args.budget_s, overhead_s=overhead_s, fps=config.fps)
+        room = max(len(placed) - len(extra) - sum(not d for d in dims), 0)
         counts = [
-            min(n, distinct(d, kept))
-            for n, d in zip(allot(max(len(placed) - len(extra), 0), [len(d) for d in dims]), dims)
+            min(n, distinct(d, kept)) if d else 1 for n, d in zip(allot(room, [len(d) for d in dims]), dims)
         ]
     else:
         caps = [distinct(d, kept) for d in dims]
@@ -207,10 +208,13 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
             if shot is not None
             else slots(ti, edges, guard=guard, overhead_s=overhead_s, fps=config.fps, limit=limit)
         )
-    sampled = [
-        design(states[i], d, kept, n, args.seed + k) for k, (i, d, n) in enumerate(zip(chosen, dims, counts))
-    ]
-    every = np.concatenate([*sampled, extra]) if sampled else extra
+    every = np.concatenate(
+        [
+            design(states[i], d, kept, n, args.seed + k)
+            for k, (i, d, n) in enumerate(zip(chosen, dims, counts))
+        ]
+        + [extra]
+    )
     capacity, placed = len(placed), placed[: len(every)]
     toggles = [p for p in range(1, PARAM_COUNT + 1) if param_kind(p) is ParamKind.TOGGLE]
     chunks = chunks_of(every, placed, settle=int(held["settle"]), toggles=toggles)

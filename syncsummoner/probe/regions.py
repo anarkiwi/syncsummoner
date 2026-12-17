@@ -26,6 +26,7 @@ __all__ = [
     "design",
     "distinct",
     "region_dims",
+    "regimes",
     "second_order",
     "without_bypass",
     "effect_sizes",
@@ -222,13 +223,22 @@ def fill(total: int, dims: Sequence[int], caps: Sequence[int]) -> list[int]:
     return counts
 
 
+def regimes(record: Mapping) -> list[int]:
+    """The states of a cover record a sweep plans from: its chosen regimes, else its first state.
+
+    A program with no live parameter chooses no regime, so its one state is held as a static reference.
+    """
+    return [int(i) for i in record["chosen"]] or list(range(min(len(record["states"]), 1)))
+
+
 def region_dims(record: Mapping, values: Mapping[int, np.ndarray]) -> list[list[int]]:
-    """Per chosen regime of a cover record, the parameters a design samples: those stepped there that
-    the program reads at more than one of ``values`` (from :func:`without_bypass`, so never its bypass).
+    """Per regime of a cover record (:func:`regimes`), the parameters a design samples: those stepped
+    there that the program reads at more than one of ``values`` (from :func:`without_bypass`, so never
+    its bypass).
     """
     return [
         [int(p) for p in record["stepped"].get(str(i), []) if len(values.get(p, ())) > 1]
-        for i in record["chosen"]
+        for i in regimes(record)
     ]
 
 
@@ -271,6 +281,8 @@ def chunks_of(
     states = snap_toggles(np.arange(1, PARAM_COUNT + 1)[None, :], np.asarray(states, dtype=np.int64), toggles)
     if len(states) != len(placed):
         raise SweepError(f"{len(states)} settings for {len(placed)} slots")
+    if not states.size:
+        raise SweepError("no settings to plan")
     out, k = [], 0
     for take in sorted({s.take for s in placed}):
         mine = [i for i, s in enumerate(placed) if s.take == take]
