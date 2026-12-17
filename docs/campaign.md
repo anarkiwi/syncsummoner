@@ -47,7 +47,7 @@ the only one running.
 | a take faults | it is shelved to `failed-<date>/` and captured again, alone if the others held, up to `attempts` sessions |
 | a program runs out of attempts | recorded as failed in `faults.tsv` and the summary; the campaign goes on |
 | `streak` programs in a row fail capture | `device doctor --fix`; if it passes, those programs are captured again |
-| the doctor fails, or the next capture after it fails | the run ends, exit 3 |
+| the doctor fails, or another `streak` programs in a row fail with no capture between | the run ends, exit 3 |
 | a plan step fails or is killed | retried once with half the workers, then the program is failed |
 | a cover fails | retried once, then the program is failed on every archive |
 | a take is not ok with its hold | shelved and recorded; the retry pass captures it again |

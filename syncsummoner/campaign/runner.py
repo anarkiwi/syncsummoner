@@ -396,16 +396,22 @@ class Campaign:
         return f"capture: take {ks[0] + 1} faulted {self.cfg['attempts']} times, last: {str(said)[:200]}"
 
     def rig_outcome(self, item: Item, reason: str) -> None:
-        """Count a capture's outcome toward the consecutive-failure policy; abort when it is spent."""
+        """Count a capture's outcome toward the consecutive-failure policy; abort when it is spent.
+
+        A full streak runs the rig self-check; a second full streak with no capture between stops the run.
+        """
         if not reason:
             self.streak, self.doctored = [], False
             return
         self.fail(item, reason)
         self.streak.append(item)
-        if self.doctored:
-            raise Abort(f"capture keeps failing after the rig self-check passed: {item.label}: {reason}")
         if len(self.streak) < int(self.cfg["streak"]):
             return
+        if self.doctored:
+            raise Abort(
+                f"capture keeps failing after the rig self-check passed: {len(self.streak)} programs "
+                f"in a row, last {item.label}: {reason}"
+            )
         self.log(f"{len(self.streak)} programs in a row failed capture; running the rig self-check")
         self.doing("rig self-check")
         args = [
