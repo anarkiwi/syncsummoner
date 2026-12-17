@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from syncsummoner.campaign import cli as campaign_cli
 from syncsummoner.compose import takecheck
 from syncsummoner.program import commands as program_cmds
 from syncsummoner.probe import (
@@ -801,6 +802,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     modlayer.add_parser(probe_sub)
     rekey.add_parser(probe_sub)
     certify.add_parser(probe_sub)
+    campaign_cli.add_parser(probe_sub)
 
     profile = sub.add_parser("profile", help="inspect fitted profiles")
     profile_sub = profile.add_subparsers(dest="profile_cmd", required=True)
