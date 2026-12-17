@@ -161,6 +161,22 @@ def test_failures_that_go_on_after_a_passing_doctor_stop_the_run(tmp_path):
     assert "keeps failing after the rig self-check passed" in summary["reason"]
 
 
+def test_one_program_failing_after_a_passing_doctor_does_not_stop_the_run(tmp_path):
+    programs = (
+        ("Alpha", "com.x.alpha"),
+        ("beta/Two", "com.y.two"),
+        ("Gamma", "com.x.gamma"),
+        ("Gone", "com.x.gone"),
+    )
+    cues = {"capture_faults": {"Alpha": 1, "beta/Two": 1, "Gamma": 99}}
+    path = make(tmp_path, cues, archives=("colour",), programs=programs, attempts=1, streak=2)
+    code, summary = run(path)
+    assert code == config.FAILED
+    assert set(summary["archives"]["archive-colour"]["failed"]) == {"Gamma"}
+    assert summary["archives"]["archive-colour"]["archived"] == 2
+    assert named(calls(tmp_path), "doctor")
+
+
 def test_a_passing_doctor_retries_the_programs_that_failed(tmp_path):
     cues = {"capture_faults": {"Alpha": 1, "beta/Two": 1}}
     path = make(tmp_path, cues, archives=("colour",), attempts=1, streak=2)
