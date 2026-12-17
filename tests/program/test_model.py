@@ -151,6 +151,19 @@ def test_an_outgrown_budget_is_retried_only_with_more_memory(tiny, tmp_path):
     assert legacy.conditions(["timing"]) is not None and legacy.method == "bdd"
 
 
+def test_an_analysis_in_a_pool_spends_what_its_process_holds_of_its_share(tiny, tmp_path):
+    from syncsummoner.program.model import _analyse  # pylint: disable=import-outside-toplevel
+
+    job = tiny._job(frozenset({1, "timing"}))  # pylint: disable=protected-access
+    circuit, varying, sources = job[:3]
+    share = observe.resident()
+    _analyse(circuit, varying, sources, tmp_path / "whole.json", tmp_path / "spent", share, True)
+    assert not (tmp_path / "whole.json").exists()
+    assert json.loads((tmp_path / "spent").read_text())["budget"] == share
+    _analyse(circuit, varying, sources, tmp_path / "gain.json", tmp_path / "spent", share, False)
+    assert (tmp_path / "gain.json").exists(), "the same bytes taken on beyond what it holds suffice"
+
+
 def test_bdds_alone_raise_once_they_outgrow_memory(tiny, tmp_path):
     alone = ProgramModel(tiny.program, tiny.library, cache=tmp_path, method="bdd")
     alone.memory = 0

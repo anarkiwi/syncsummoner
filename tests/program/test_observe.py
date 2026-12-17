@@ -149,10 +149,55 @@ def test_bdds_beyond_the_memory_limit_are_refused(tmp_path):
     assert observe.resident() > 0
     (tmp_path / "meminfo").write_text("MemTotal: 100 kB\nMemAvailable: 64 kB\n")
     (tmp_path / "max").write_text("32768\n")
-    assert observe.memory_limit(tmp_path / "meminfo", tmp_path / "max") == 32768
+    assert observe.memory_limit(tmp_path / "meminfo", tmp_path / "max", tmp_path / "absent") == 32768
     (tmp_path / "max").write_text("max\n")
-    assert observe.memory_limit(tmp_path / "meminfo", tmp_path / "max") == 65536
+    assert observe.memory_limit(tmp_path / "meminfo", tmp_path / "max", tmp_path / "absent") == 65536
     assert observe.memory_limit(tmp_path / "absent", tmp_path / "absent") > 0
+
+
+def test_the_memory_a_cgroup_already_holds_is_not_offered_again(tmp_path):
+    (tmp_path / "meminfo").write_text("MemTotal: 100 kB\nMemAvailable: 64 kB\n")
+    (tmp_path / "max").write_text("49152\n")
+    (tmp_path / "current").write_text("40960\n")
+    paths = (tmp_path / "meminfo", tmp_path / "max", tmp_path / "current")
+    assert observe.memory_limit(*paths) == 8192
+    (tmp_path / "current").write_text("65536\n")
+    assert observe.memory_limit(*paths) == 0
+    (tmp_path / "current").unlink()
+    assert observe.memory_limit(*paths) == 49152
+
+
+def test_a_manager_that_outgrows_the_limit_between_checks_is_refused(monkeypatch):
+    limit = 32 << 20
+    a = observe.Analysis(observe.Circuit.read(ALIAS, "top"), CONTROL_BITS, limit=limit)
+    names = [f"x{i}" for i in range(48)]
+    a.bdd.declare(*names)
+    a.bdd.configure(reordering=False)
+
+    def interleaved():
+        f = a.bdd.false
+        for i in range(len(names) // 2):
+            f |= a.bdd.var(names[i]) & a.bdd.var(names[-1 - i])
+
+    monkeypatch.setattr(a, "evaluate", interleaved)
+    before = observe.resident()
+    with pytest.raises(observe.Exhausted, match="manager holds"):
+        a.observe(sources(ALIAS))
+    room = limit - limit // observe.KEPT_SHARE
+    assert observe.allocated(a.bdd) <= observe.allocated(observe.manager(CONTROL_BITS)) + room + (8 << 20)
+    assert a.bdd.configure()["max_cache_hard"] * 32 <= room // 4
+    assert observe.resident() - before < 4 * limit
+
+
+def test_a_failure_other_than_memory_is_not_taken_for_it(monkeypatch):
+    a = analysis(ALIAS)
+
+    def broken():
+        raise ValueError("not a node")
+
+    monkeypatch.setattr(a, "evaluate", broken)
+    with pytest.raises(ValueError, match="not a node"):
+        a.observe(sources(ALIAS))
 
 
 def lanes(*ties):

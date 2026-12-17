@@ -181,10 +181,14 @@ restriction per bit. `ProgramModel.revivable` asks the same of a held setting
 of other controls, and the cover search uses it.
 
 **Fallback.** An analysis may take on the memory the process may still use
-when it starts: `MemAvailable`, cut to the cgroup's `memory.max`, split evenly
-among analyses run at once. Its bound is the resident memory the process has
-gained since, read from `/proc/self/statm` as each net is evaluated. Conditions
-share their nodes in one CUDD manager, so no one condition's size bounds it.
+when it starts: `MemAvailable`, cut to what the cgroup's `memory.max` leaves
+beyond its `memory.current`. Analyses run at once in a process pool split it
+evenly, each worker's share covering everything its process holds. Its bound is
+the resident memory the process has gained since, read from `/proc/self/statm`
+as each net is evaluated, and its CUDD manager's own cap: all but an eighth of
+that memory, the computed table at most a quarter of it, so a table doubling
+between two reads cannot overrun it. Conditions share their nodes in one CUDD
+manager, so no one condition's size bounds it.
 `observe.exhausted` in the cache records the budget a program outgrew; a later
 run with a larger budget tries the BDDs again. `program survey NAME... | all
 [--jobs N]` builds every analysis judging a take reads, by BDDs alone, and

@@ -14,6 +14,7 @@ import multiprocessing
 import os
 import re
 import threading
+import warnings
 from collections import defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
@@ -104,6 +105,12 @@ def next_state(cell: Cell, value: Callable[[str], object], q, alg, fire: bool):
 
 #: Revision of the liveness rules; what was cached under another is not read.
 RULES = 2
+#: An analysis's memory over the part kept from its CUDD manager for the Python objects naming its nodes,
+#: which only :meth:`Analysis.check` bounds.
+KEPT_SHARE = 8
+#: Bytes of a manager's memory each entry of CUDD's computed table may take: an entry's 32 bytes over the
+#: quarter of that memory it may hold, as CUDD grows the table by doubling and refuses only new nodes.
+CACHE_ENTRY_BYTES = 4 * 32
 
 
 class Exhausted(RuntimeError):
@@ -125,9 +132,13 @@ def each_program(fn: Callable, names: Sequence, jobs: int, desc: str, *lead, **k
 
 
 def memory_limit(
-    meminfo: Path = Path("/proc/meminfo"), cgroup: Path = Path("/sys/fs/cgroup/memory.max")
+    meminfo: Path = Path("/proc/meminfo"),
+    cgroup: Path = Path("/sys/fs/cgroup/memory.max"),
+    current: Path = Path("/sys/fs/cgroup/memory.current"),
 ) -> int:
-    """Bytes this process may still use: ``MemAvailable``, cut to the cgroup's ``memory.max``."""
+    """Bytes this process may still use: ``MemAvailable``, cut to what the cgroup's ``memory.max`` leaves
+    beyond its ``memory.current``.
+    """
     avail = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_AVPHYS_PAGES")
     try:
         found = dict(line.split(":", 1) for line in meminfo.read_text(encoding="utf-8").splitlines())
@@ -136,10 +147,25 @@ def memory_limit(
         pass
     try:
         cap = cgroup.read_text(encoding="utf-8").strip()
-        avail = avail if cap == "max" else min(avail, int(cap))
+        avail = avail if cap == "max" else min(avail, int(cap) - _used(current))
     except (OSError, ValueError):
         pass
-    return avail
+    return max(avail, 0)
+
+
+def _used(current: Path) -> int:
+    """The cgroup's ``memory.current``, 0 where it cannot be read."""
+    try:
+        return int(current.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def allocated(bdd: cudd.BDD) -> int:
+    """Bytes a CUDD manager has allocated."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return int(bdd.statistics()["mem"])
 
 
 _STATM: dict[int, int] = {}
@@ -504,7 +530,8 @@ class Form:
 class Analysis:
     """Symbolic evaluation of one circuit over ``controls``; ``loose`` bits are free, the rest 0.
 
-    Controls in ``varying`` may change while the rest are held: no register settles on their value.
+    Controls in ``varying`` may change while the rest are held: no register settles on their value. The
+    process may gain ``limit`` bytes, its manager allocate them less a :data:`KEPT_SHARE` of them.
     """
 
     def __init__(
@@ -521,6 +548,8 @@ class Analysis:
         self.limit = memory_limit() if limit is None else limit
         self.base = resident()
         self.bdd = manager(self.controls)
+        room = max(self.limit, 0) - max(self.limit, 0) // KEPT_SHARE
+        self.bdd.configure(max_memory=allocated(self.bdd) + room, max_cache_hard=room // CACHE_ENTRY_BYTES)
         self._arrange(circuit.variables())
         self.dom = Domain(self.bdd)
         self.order, looped = circuit.order()
@@ -924,12 +953,19 @@ class Analysis:
 
         A source is a control variable with its net, or (variable None) a set of input nets.
         """
-        self.evaluate()
-        readers = self.readers()
         target = manager(self.controls)
         observed = {}
-        for name, (var, nets) in track(list(sources.items()), desc="observability", unit="source"):
-            u = self.difference(nets, var, readers)
-            if u != self.bdd.false:
-                observed[name] = self.bdd.copy(u, target)
+        try:
+            self.evaluate()
+            readers = self.readers()
+            for name, (var, nets) in track(list(sources.items()), desc="observability", unit="source"):
+                u = self.difference(nets, var, readers)
+                if u != self.bdd.false:
+                    observed[name] = self.bdd.copy(u, target)
+        except ValueError as err:
+            if "NULL" not in str(err):
+                raise
+            raise Exhausted(
+                f"the BDD manager holds {allocated(self.bdd)} bytes, its {self.limit} more refused"
+            ) from err
         return Conditions(target, observed)

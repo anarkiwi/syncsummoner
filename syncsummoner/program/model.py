@@ -315,7 +315,9 @@ class ProgramModel:
         return circuit, varying, sources, self._path(key), self.cache / "observe.exhausted", budget
 
     def prepare(self, keys: Iterable[Iterable]) -> None:
-        """Build the missing analyses of several freed sets at once, one process per CPU."""
+        """Build the missing analyses of several freed sets at once, one process per CPU, each held to its
+        share of :meth:`_budget` in all.
+        """
         todo = [k for k in {frozenset(k) for k in keys} if not self._path(k).exists()]
         if len(todo) < 2 or self._spent():
             return
@@ -324,7 +326,8 @@ class ProgramModel:
         jobs = [self._job(k, self._budget() // workers) for k in todo]
         context = multiprocessing.get_context("spawn")
         with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-            list(track(pool.map(_analyse, *zip(*jobs)), total=len(jobs), desc="analyses", unit="set"))
+            found = pool.map(_analyse, *zip(*jobs), [True] * len(jobs))
+            list(track(found, total=len(jobs), desc="analyses", unit="set"))
         self.timings["observe"] = self.timings.get("observe", 0.0) + time.monotonic() - start
         self.timings["analyses"] = self.timings.get("analyses", 0) + len(jobs)
 
@@ -737,14 +740,21 @@ def outgrown(spent: Path) -> int:
 
 
 def _analyse(
-    circuit: observe.Circuit, varying: list, sources: dict, path: Path, spent: Path, memory: int | None
+    circuit: observe.Circuit,
+    varying: list,
+    sources: dict,
+    path: Path,
+    spent: Path,
+    memory: int | None,
+    whole: bool = False,
 ) -> None:
     """One analysis into ``path``, or the budget it outgrew (``memory`` bytes, default what the process
-    may use) and why into ``spent``.
+    may use) and why into ``spent``. A ``whole`` budget holds the process, what it holds already included.
     """
     budget = observe.memory_limit() if memory is None else memory
+    limit = budget - observe.resident() if whole else budget
     try:
-        analysis = observe.Analysis(circuit, CONTROL_BITS, LOOSE_BITS, limit=budget, varying=varying)
+        analysis = observe.Analysis(circuit, CONTROL_BITS, LOOSE_BITS, limit=limit, varying=varying)
         found = analysis.observe(sources)
         found.save(path)
     except observe.Exhausted as err:
