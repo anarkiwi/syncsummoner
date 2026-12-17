@@ -94,6 +94,7 @@ through `docker run`.
 - [docs/judging.md](docs/judging.md) — judging finished takes offline from one decode per recording
 - [docs/contracts.md](docs/contracts.md) — normative cross-package signatures
 - [docs/rig.md](docs/rig.md) — wiring, permissions, and bring-up
+- [docs/campaign.md](docs/campaign.md) — one unattended command archiving every program on every archive
 - [docs/upgrade.md](docs/upgrade.md) — playbook: new firmware and program libraries, keeping the archives that hold
 
 ## Development

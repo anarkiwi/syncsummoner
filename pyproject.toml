@@ -122,3 +122,18 @@ forbidden_modules = [
     "syncsummoner.compose",
     "syncsummoner.cli",
 ]
+
+# The campaign runner runs on the rig's host with only the standard library.
+[[tool.importlinter.contracts]]
+name = "campaign runs on the standard library alone"
+type = "forbidden"
+source_modules = ["syncsummoner.campaign"]
+forbidden_modules = [
+    "syncsummoner.aesthetics",
+    "syncsummoner.compose",
+    "syncsummoner.device",
+    "syncsummoner.probe",
+    "syncsummoner.program",
+    "syncsummoner.cli",
+    "syncsummoner.progress",
+]

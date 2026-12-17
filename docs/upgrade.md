@@ -181,9 +181,10 @@ ss upgrade plan --archive captures/archive-bw/archive --archive captures/archive
   --sources "$(cat $NEW/sources.txt)" --class $CLASS --format $FORMAT --out $NEW/programs.tsv
 ```
 
-Plan and capture `$NEW/programs.tsv` on each archive's clip with that archive's own
-`plan.sh` and `pipeline.py` (each archive README gives the exact lines). Run `ss probe doctor
-ARCHIVE` before starting and before each resume. Then, for each archive:
+Archive `$NEW/programs.tsv` on every archive with one campaign ([campaign.md](campaign.md)):
+it covers, plans, captures, judges, refits and measures effects, and ends with a summary.
+Run `ss probe doctor ARCHIVE` before starting and before each resume. To name and refit a
+whole archive afterwards:
 
 ```sh
 ss probe names --archive ARCHIVE/archive
