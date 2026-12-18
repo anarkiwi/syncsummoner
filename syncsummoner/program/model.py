@@ -53,6 +53,10 @@ TIMING = "timing"
 VIDEO_IN = "ADV7611_D"
 #: Name of the video input bits' joint observability condition.
 VIDEO = "video"
+#: How many times the budget the BDDs outgrew a later run must exceed to try them again: the memory a
+#: process may use drifts run to run by far less, and a retry in a budget barely larger only grows as
+#: far again before it fails.
+RETRY_GROWTH = 2
 #: ``registers_in`` bits held as BDD variables: words 0-7 (the controls) and 8 (timing).
 CONTROL_BITS = tuple(
     flat_bit(r, b) for r in range(TIMING_REGISTER + 1) for b in reversed(range(REGISTER_BITS))
@@ -336,12 +340,12 @@ class ProgramModel:
         return observe.memory_limit() if self.memory is None else self.memory
 
     def _spent(self) -> bool:
-        """Whether the BDDs do not answer: another method is preferred, or they outgrew a budget at
-        least as large as this one (:func:`outgrown`).
+        """Whether the BDDs do not answer: another method is preferred, or they outgrew a budget
+        no less than this one over :data:`RETRY_GROWTH` (:func:`outgrown`).
         """
         if self.prefer not in (None, "bdd") or self._outgrew:
             return True
-        return outgrown(self.cache / "observe.exhausted") >= self._budget()
+        return outgrown(self.cache / "observe.exhausted") * RETRY_GROWTH >= self._budget()
 
     def conditions(self, free: Iterable = ()) -> observe.Conditions | None:
         """Observability conditions over the controls, with those in ``free`` (and ``timing``) varying.

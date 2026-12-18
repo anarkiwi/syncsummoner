@@ -119,23 +119,26 @@ class Polygon:
     def least_squares(self, n: np.ndarray, mid: np.ndarray) -> tuple[float, float]:
         """The line in the polygon nearest the midpoints in least squares, as ``(u, period)``.
 
-        The free fit when the polygon holds it, else the best point on the polygon's boundary.
+        The free fit when the polygon holds it, else the best point on the polygon's boundary. Lines are
+        measured from the first vertex, so the costs compared are residuals, not capture clock times.
         """
         a = np.c_[np.ones(n.size), np.asarray(n, dtype=np.float64) - self.ref]
-        h, g = a.T @ a, a.T @ mid
-        v = self.vertices
+        base = self.vertices[0]
+        r = np.asarray(mid, dtype=np.float64) - a @ base
+        h, g = a.T @ a, a.T @ r
+        v = self.vertices - base
         if v.shape[0] > 2 and np.linalg.matrix_rank(h) == 2:
             free = np.linalg.solve(h, g)
             if _inside(v, free):
-                return float(free[0]), float(free[1])
+                return float(base[0] + free[0]), float(base[1] + free[1])
         d = np.roll(v, -1, axis=0) - v
         curv = np.einsum("ij,jk,ik->i", d, h, d)
         slope = np.einsum("ij,ij->i", d, g - v @ h)
         with np.errstate(invalid="ignore", divide="ignore"):
             s = np.clip(np.where(curv > 0, slope / curv, 0.0), 0.0, 1.0)
         p = v + s[:, None] * d
-        cost = np.einsum("ij,jk,ik->i", p, h, p) - 2 * p @ g
-        best = p[int(np.argmin(cost))]
+        cost = np.square(a @ p.T - r[:, None]).sum(axis=0)
+        best = base + p[int(np.argmin(cost))]
         return float(best[0]), float(best[1])
 
 
@@ -210,10 +213,12 @@ def fit(
     frame = np.asarray(frame, dtype=np.int64).copy()
     named = np.flatnonzero(frame >= 0)
     group = np.zeros(frame.size, dtype=np.int64) if group is None else np.asarray(group, dtype=np.int64)
-    if not named.size:
+    counted = not named.size
+    if counted:
         if period is None or not frame.size:
             raise LineError("no bracket is named, so nothing fixes the frame line")
-        frame[0], named = 0, np.array([0])
+        at = _densest(lo, hi, period)
+        frame[at], named = int(np.ceil((hi[at] - lo[0]) / period[0])) + 1, np.array([at])
     ids, sizes = np.unique(group[named], return_counts=True)
     order_groups = ids[np.argsort(-sizes, kind="stable")]
     first = named[group[named] == order_groups[0]]
@@ -257,7 +262,28 @@ def fit(
         if frame[i] >= 0:
             tied, worst = tied + tie, max(worst, miss)
             insort(order, int(i))
+    if counted:
+        first = int(frame[frame >= 0].min())
+        frame[frame >= 0] -= first
+        poly.ref -= first
     return _line(poly, frame, 0.5 * (lo + hi), worst, tied, lo, hi, rejected)
+
+
+def _densest(lo: np.ndarray, hi: np.ndarray, period: tuple[float, float]) -> int:
+    """The bracket to count an unnamed run from: the middle of its longest stretch of starts a frame apart.
+
+    Naming runs outward from it, so the period is narrowed over consecutive frames before any long
+    stretch without a start, where a wide period would admit two frames.
+    """
+    mid = 0.5 * (lo + hi)
+    unit = 0.5 * (period[0] + period[1])
+    one = np.abs(np.diff(mid) - unit) < 0.5 * unit
+    if not one.any():
+        return 0
+    edges = np.flatnonzero(np.diff(np.r_[0, one.astype(np.int8), 0]))
+    begin, end = edges[::2], edges[1::2]
+    longest = int(np.argmax(end - begin))
+    return int((begin[longest] + end[longest]) // 2)
 
 
 def extend(line: Line, lo: np.ndarray, hi: np.ndarray, jitter: float, resolution: float = 0.0) -> Line:
