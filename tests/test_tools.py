@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from tools import certifydrill, chromaphase, latchtick
+from tools import certifydrill, certifyfit, chromaphase, latchtick
 
 FIELD_NS = 33_333_333
 POLL_NS = 2_000_000
@@ -134,3 +134,36 @@ def test_certifydrill_stands_archived_takes_in_for_certify_takes(tmp_path, capsy
     assert json.loads((out / "environment.json").read_text())["stable"]
     assert certifydrill.drill(battery, out, change=None) == 2
     assert (out / "bw" / "take-P-00.mkv.features.npz").is_symlink()
+
+
+def test_certifyfit_recovers_a_range_squeeze_per_plane():
+    """A full to studio squeeze reads back as each plane's gain and offset, and the fit leaves little."""
+    rng = np.random.default_rng(3)
+    a = rng.integers(0, 256, size=(40, 3, 16, 16)).astype(np.uint8)
+    c = a.astype(np.float64)
+    c[:, 0] = c[:, 0] * 0.86 + 16
+    c[:, 1:] = c[:, 1:] * 0.88 + 15
+    planes = certifyfit.fit_planes(a, np.round(c))
+    assert planes[0]["gain"] == pytest.approx(0.86, abs=0.005) and planes[0]["offset"] == pytest.approx(
+        16, abs=0.5
+    )
+    assert planes[2]["gain"] == pytest.approx(0.88, abs=0.005) and planes[2]["offset"] == pytest.approx(
+        15, abs=0.5
+    )
+    assert all(p["fitted_mad"] < 0.5 < p["mad"] for p in planes)
+    line = certifyfit.summary({"program": "P", "archive": "A", "planes": dict(zip("YUV", planes))})
+    assert line.startswith("P (A): Y x0.86") and "->0." in line
+
+
+def test_certifyfit_flat_plane_fits_an_offset_alone():
+    """A plane with no spread fits as an offset with unit gain."""
+    a = np.full((4, 1, 8, 8), 100, np.uint8)
+    plane = certifyfit.fit_planes(a, a.astype(np.int16) + 3)[0]
+    assert plane["gain"] == 1.0 and plane["offset"] == 3.0 and plane["fitted_mad"] == 0.0
+
+
+def test_certifyfit_transfer_reads_occupied_bins_only():
+    """Luma's transfer has a row for each bin holding enough pixels, and none for empty bins."""
+    a = np.repeat(np.array([20, 200], np.uint8), 2000).reshape(-1, 1, 1, 1)
+    rows = certifyfit.transfer(a, a.astype(np.float64) / 2, stride=1)
+    assert rows == [[20.0, 10.0], [200.0, 100.0]]

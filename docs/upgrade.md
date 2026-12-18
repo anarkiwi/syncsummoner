@@ -167,8 +167,9 @@ profile holds no effects for its clip, are reported as `informational` and do no
   again (`capture ... --program NAME --again`), then compare and admit again.
 - **A channel fails**: the firmware changed the pictures. `affected` lists the archives in
   doubt; a failing Passthru puts every one in doubt. A class cannot be partly joined. Found a
-  new class (`--found-environment` on the next archive run) and archive in full under it,
-  about two days of rig time ([workflow.md](workflow.md#time-it-takes)). Alternatively, go back
+  new class (`--found-environment` on the next archive run) and archive in full under it
+  with one campaign ([campaign.md](campaign.md)), about a day of rig time for both clips and a
+  further six hours of effects. Alternatively, go back
   (step 8) and report the change upstream.
 
 Modulation (channel 3) is not certified while no archived take drives it. A score that
