@@ -19,9 +19,9 @@ from syncsummoner.campaign.config import (
     Config,
     ConfigError,
     load_config,
-    write_atomic,
 )
-from syncsummoner.campaign.runner import Campaign, capture_order
+from syncsummoner.campaign.runner import Campaign, capture_order, write_text
+from syncsummoner.campaign.steps import cmdline
 
 
 def lock_path(cfg: Config) -> Path:
@@ -46,7 +46,7 @@ def take_lock(cfg: Config) -> Any:
     except BlockingIOError:
         handle.close()
         return None
-    write_atomic(cfg.root / "campaign.pid", f"{os.getpid()}\n")
+    write_text(cfg.root / "campaign.pid", f"{os.getpid()}\n")
     return handle
 
 
@@ -73,14 +73,9 @@ def foreign_runners(cfg: Config) -> list[str]:
         except (OSError, ValueError):
             continue
         for pid in pids:
-            try:
-                cmdline = (
-                    Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-                )
-            except OSError:
-                continue
-            if pid != os.getpid():
-                found.append(f"pid {pid} from {path} ({cmdline.strip()[:120]})")
+            said = cmdline(Path("/proc"), pid)
+            if said is not None and pid != os.getpid():
+                found.append(f"pid {pid} from {path} ({said[:120]})")
     return found
 
 
@@ -191,7 +186,7 @@ def fill(cmd: argparse.ArgumentParser) -> None:
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    """Standalone entry point, for a host with no dependencies installed."""
+    """``python -m syncsummoner.campaign``: the campaign commands alone."""
     parser = argparse.ArgumentParser(prog="campaign", description=__doc__)
     fill(parser)
     args = parser.parse_args(None if argv is None else list(argv))
