@@ -8,6 +8,7 @@ import types
 import numpy as np
 import pytest
 
+from syncsummoner import naming
 from syncsummoner.compose import judge as J
 from syncsummoner.compose import locktake
 from syncsummoner.compose import takecheck as T
@@ -79,7 +80,7 @@ def test_a_take_is_decoded_attributed_and_proven_once(tmp_path, stubbed):
     _, kw = seen["evidence"]
     assert kw["found"] is found and kw["features"].key == str(take) and kw["source"].key == "clip.mkv"
     assert seen["start"] == 4 and seen["check"] is None and judged.check is None
-    assert json.loads(locktake.evidence_path(take).read_text(encoding="utf-8")) == {"ok": True}
+    assert json.loads(naming.evidence_path(take).read_text(encoding="utf-8")) == {"ok": True}
     assert not J.check_path(take).exists()
     assert judged.lines() == [
         "3/3 clip frames attributed",

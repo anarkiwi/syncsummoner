@@ -27,6 +27,7 @@ from syncsummoner import aesthetics
 from syncsummoner.device.declared import UndeclaredProgramError
 from syncsummoner.device.profile import MeasurementRecord, ProgramProfile, Source
 from syncsummoner.device.recorder import INSPECT_SIZE
+from syncsummoner.naming import hold_path, slug
 from syncsummoner.probe import behaviour as B
 from syncsummoner.probe.archive import GAP, is_footage, recorded_firmware, stimulus_of
 from syncsummoner.probe.fit import fit_profile
@@ -43,7 +44,7 @@ from syncsummoner.probe.harvest import HarvestConfig, stimulus_loop
 from syncsummoner.probe.names import archived_specs
 from syncsummoner.probe.patterns import read_timecode
 from syncsummoner.probe.runner import ANALYSIS_WIDTH, measurement
-from syncsummoner.probe.store import held_record, slug
+from syncsummoner.probe.store import held_record
 from syncsummoner.progress import LOG, track
 
 __all__ = [
@@ -321,12 +322,12 @@ def hold_settle(meta: dict[str, Any], program: str, holds: str | Path | None) ->
     """
     if not is_footage(meta):
         return None
-    name = f"hold-{slug(program)}.json"
     if holds is None:
         raise FileNotFoundError(
-            f"{program}: a footage archive settles by its hold record {name}; give its directory"
+            f"{program}: a footage archive settles by its hold record "
+            f"{hold_path('', slug(program))}; give its directory"
         )
-    path = Path(holds) / name
+    path = hold_path(holds, slug(program))
     if not path.is_file():
         raise FileNotFoundError(
             f"{program}: a footage archive settles by its hold record, and {path} is missing"

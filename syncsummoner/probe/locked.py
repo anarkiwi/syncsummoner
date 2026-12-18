@@ -16,6 +16,7 @@ import numpy as np
 
 from syncsummoner.compose.locktake import PLAN
 from syncsummoner.device.profile import PARAM_COUNT, snap_toggles
+from syncsummoner.naming import evidence_path, read_record, rows_path
 from syncsummoner.probe.archive import GAP, MJPEG_PIX_FMT, FrameRow
 from syncsummoner.probe.fit import load_measurements, save_measurements
 from syncsummoner.probe.store import atomic_write
@@ -38,7 +39,6 @@ __all__ = [
     "number_runs",
     "realized",
     "recorded",
-    "rows_path",
     "save_rows",
     "settled_rows",
     "write_plan",
@@ -347,11 +347,6 @@ def settled_rows(
     ]
 
 
-def plan_path(directory: str | Path, slug_: str) -> Path:
-    """Where a program's sweep plan is kept in a takes directory."""
-    return Path(directory, f"sweep-{slug_}.json")
-
-
 def write_plan(path: str | Path, chunks: Sequence[Chunk], **extra: Any) -> Path:
     """Keep a program's chunks, with ``extra`` fields such as its response and program name."""
     payload = json.dumps({**extra, "chunks": [c.as_dict() for c in chunks]}, indent=1)
@@ -363,11 +358,6 @@ def read_plan(path: str | Path) -> tuple[list[Chunk], dict]:
     """A program's chunks and the fields kept with them."""
     record = json.loads(Path(path).read_text(encoding="utf-8"))
     return [Chunk.from_dict(c) for c in record.pop("chunks")], record
-
-
-def rows_path(take: str | Path) -> Path:
-    """Where a judged sweep take's archive rows are kept."""
-    return Path(f"{take}.rows.parquet")
 
 
 def commit_sweep(
@@ -638,10 +628,8 @@ def number_runs(
 
 def _note_settle(take: str | Path, settle: dict) -> None:
     """Add the settle a take's rows waited, and its source, to the take's evidence report."""
-    from syncsummoner.compose.locktake import evidence_path  # pylint: disable=import-outside-toplevel
-
     path = evidence_path(take)
-    report = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    report = read_record(path)
     path.write_text(json.dumps({**report, "settle": settle}, indent=1), encoding="utf-8")
 
 

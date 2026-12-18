@@ -123,11 +123,12 @@ forbidden_modules = [
     "syncsummoner.cli",
 ]
 
-# The campaign runner runs on the rig's host with only the standard library.
+# The campaign runner runs on the rig's host with only the standard library, and so does the
+# file naming it shares with the probe commands.
 [[tool.importlinter.contracts]]
 name = "campaign runs on the standard library alone"
 type = "forbidden"
-source_modules = ["syncsummoner.campaign"]
+source_modules = ["syncsummoner.campaign", "syncsummoner.naming"]
 forbidden_modules = [
     "syncsummoner.aesthetics",
     "syncsummoner.compose",

@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from syncsummoner import naming
+from syncsummoner.naming import slug
 from syncsummoner.probe import keying
 from syncsummoner.probe.store import held_record
 from syncsummoner.progress import LOG
@@ -16,14 +18,13 @@ def _hold_cmd(args: argparse.Namespace) -> int:
     """Each program's settle and hold from finished locked takes, written as ``hold-<program>.json``."""
     from syncsummoner.compose.render import RenderConfig
     from syncsummoner.compose.response import of_takes
-    from syncsummoner.probe.store import slug
 
     config = RenderConfig.for_format(args.format, strip_px=args.strip_px)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     found = of_takes(args.takes, clip=args.source, config=config, workers=args.workers)
     for program, said in sorted(found.items()):
-        said.save(out / f"hold-{slug(program)}.json")
+        said.save(naming.hold_path(out, slug(program)))
         print(said.table())
     return 0 if all(r.bounded for r in found.values()) else 1
 
@@ -62,8 +63,7 @@ def _sweep_plan_cmd(args: argparse.Namespace) -> int:
     from pyvmancer.midi import ParamKind, param_kind
 
     from syncsummoner.device.profile import PARAM_COUNT
-    from syncsummoner.probe.locked import carried, joint, levels, plan_path, plan_sweep, recorded, write_plan
-    from syncsummoner.probe.store import slug
+    from syncsummoner.probe.locked import carried, joint, levels, plan_sweep, recorded, write_plan
     from syncsummoner.program import model
     from syncsummoner.program.gates import Gating, cover, representatives
 
@@ -85,7 +85,7 @@ def _sweep_plan_cmd(args: argparse.Namespace) -> int:
     states = carried(states, toggles)
     chunks = plan_sweep(states, settle=int(held["settle"]), hold=int(held["hold"]), frames=frames)
     path = write_plan(
-        plan_path(args.takes, slug(args.program)),
+        naming.plan_path(args.takes, slug(args.program)),
         chunks,
         program=args.program,
         response=held,
@@ -146,7 +146,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.compose.timecode import clip_layout
     from syncsummoner.device.profile import PARAM_COUNT
     from syncsummoner.probe import decoded
-    from syncsummoner.probe.locked import joint, plan_path, write_plan
+    from syncsummoner.probe.locked import joint, write_plan
     from syncsummoner.probe.regions import (
         allot,
         chunks_of,
@@ -161,7 +161,6 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         slots,
         without_bypass,
     )
-    from syncsummoner.probe.store import slug
     from syncsummoner.program import model
     from syncsummoner.program.gates import representatives
 
@@ -233,7 +232,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         "seed": args.seed,
     }
     path = write_plan(
-        plan_path(args.takes, slug(args.program)),
+        naming.plan_path(args.takes, slug(args.program)),
         chunks,
         program=args.program,
         response=held,
@@ -251,9 +250,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
 
 def take_path(directory: str | Path, program: str, chunk: int) -> Path:
     """Where chunk ``chunk`` of ``program``'s sweep is recorded in a takes directory."""
-    from syncsummoner.probe.store import slug
-
-    return Path(directory, f"take-{slug(program)}-{chunk:02d}.mkv")
+    return naming.take_path(directory, slug(program), chunk)
 
 
 def capture_plan(plan: str | Path, config: Any, chunk: int | None = None, attempt: int = 1) -> list[dict]:
@@ -268,9 +265,9 @@ def capture_plan(plan: str | Path, config: Any, chunk: int | None = None, attemp
     outs = [take_path(Path(plan).parent, said["program"], k) for k in picked]
     records = capture(config, [chunks[k] for k in picked], outs, program=said["program"], clip=said["source"])
     for k, out, record in zip(picked, outs, records):
-        meta = out.with_name(out.name + ".meta.json")
-        kept = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
-        kept[f"attempt-{attempt}"] = record
+        meta = naming.meta_path(out)
+        kept = naming.read_record(meta)
+        kept[naming.attempt_key(attempt)] = record
         meta.write_text(json.dumps(kept, indent=1, default=str), encoding="utf-8")
         LOG.info("%s chunk %d: %s", said["program"], k, record.get("fault", "captured"))
     return records
@@ -295,7 +292,6 @@ def _smoke_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.compose.locktake import landing
     from syncsummoner.device.wire import load_wire
     from syncsummoner.probe.locked import plan_sweep, read_plan, write_plan
-    from syncsummoner.probe.store import slug
 
     chunks, said = read_plan(args.plan)
     states = np.tile(np.asarray(chunks[0].states[0], dtype=np.int64), (args.states, 1))
@@ -303,7 +299,7 @@ def _smoke_cmd(args: argparse.Namespace) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     plan = write_plan(
-        out / f"sweep-{slug(said['program'])}.json",
+        naming.plan_path(out, slug(said["program"])),
         plan_sweep(states, settle=0, hold=args.hold, frames=args.states * args.hold),
         **{k: v for k, v in said.items() if k != "regions"},
     )
@@ -390,20 +386,14 @@ def _sweep_collect_cmd(args: argparse.Namespace) -> int:
 
 def settle_measured(take: str | Path) -> bool:
     """Whether a collected take's rows waited a measured settle, as its evidence report records."""
-    from syncsummoner.compose.locktake import evidence_path  # pylint: disable=import-outside-toplevel
-
-    path = evidence_path(take)
-    report = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    report = naming.read_record(naming.evidence_path(take))
     return bool(report.get("settle", {}).get("measured", True))
 
 
-def take_settings(befores: list[dict], given: str | None) -> list[dict]:
-    """The settings a program's takes ran under: as each recorded them, else the export file ``given``."""
+def take_settings(befores: list[dict]) -> list[dict]:
+    """The settings a program's takes ran under, as each recorded them."""
     from syncsummoner.probe.environment import settings_digest  # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.keying import read_settings  # pylint: disable=import-outside-toplevel
 
-    if given is not None:
-        return read_settings(given)
     if not befores or any("settings" not in b for b in befores):
         raise ValueError(
             "the takes recorded no device settings: give the rig's settings export with --settings"
@@ -444,12 +434,12 @@ def commit_plan(
             f"{program}'s rows in {unmeasured} waited no measured settle: measure the program's hold with "
             "`probe hold` and collect them again with --hold"
         )
-    metas = [json.loads(t.with_name(t.name + ".meta.json").read_text(encoding="utf-8")) for t in takes]
+    metas = [json.loads(naming.meta_path(t).read_text(encoding="utf-8")) for t in takes]
     good = [next(a for _, a in sorted(m.items()) if "fault" not in a) for m in metas]
     firmware = {str(a["before"]["firmware"]) for a in good}
     if len(firmware) != 1:
         raise ValueError(f"{program}'s takes ran on firmware {sorted(firmware)}")
-    settings = list(settings) if settings is not None else take_settings([a["before"] for a in good], None)
+    settings = list(settings) if settings is not None else take_settings([a["before"] for a in good])
     keys = keying.session_keys(
         [program],
         environment=Environment.from_device(firmware.pop(), config.timing, settings),

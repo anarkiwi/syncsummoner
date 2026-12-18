@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from syncsummoner import cli
+from syncsummoner import naming
 from syncsummoner.probe import certify as C
 from syncsummoner.probe import certify_compare as cc
 from syncsummoner.probe import locked as L
@@ -359,7 +360,7 @@ def certified(tmp_path, *, lift=None, missing=(), env=True):
     C.capture(C.write_json(tmp_path / "battery.json", found), out, rig.rig(doctor=None))
     for program in missing:
         canary = next(c for c in found["canaries"] if c["program"] == program)
-        L.rows_path(sweep_cmds.take_path(out / canary["archive"], program, 0)).unlink()
+        naming.rows_path(sweep_cmds.take_path(out / canary["archive"], program, 0)).unlink()
     if not env:
         (out / "environment.json").unlink()
     lift = lift or {}

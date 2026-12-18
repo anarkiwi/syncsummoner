@@ -283,7 +283,7 @@ ss upgrade plan --archive archive/ --sources NEW.uf2,NEW.zip,NEW_CARD --class E1
 `program diff` calls each program identical, bitstream changed, declaration changed, new, gone or
 unresolved. `upgrade plan` lists every program of the new release as archived, dark, to archive,
 not archivable (its `supported_timings` exclude the format) or unresolved, and writes the ones to
-archive as `plan.sh`'s `name<TAB>program id` list.
+archive as a campaign's `name<TAB>program id` list ([campaign.md](campaign.md)).
 
 A refit decodes each archive once, in order: one ffmpeg feeds the analysis-width
 frames to the metrics and the few native dwell captures to the behaviour fits. Each

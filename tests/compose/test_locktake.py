@@ -251,11 +251,6 @@ def test_no_readback_before_frame_0_is_not_loaded():
     assert not got["ok"] and "None against" in got["summary"]
 
 
-def test_a_takes_evidence_sits_beside_it():
-    """Named for the take."""
-    assert str(LT.evidence_path("/a/take.mkv")) == "/a/take.mkv.evidence.json"
-
-
 class Sim:
     """A device latching CCs on its own frame tick, a card capturing it, and a clock only sleeps advance.
 

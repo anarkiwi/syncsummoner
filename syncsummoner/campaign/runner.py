@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from syncsummoner import naming
 from syncsummoner.campaign.config import (
     ABORTED,
     COMPLETE,
@@ -354,19 +355,19 @@ class Campaign:
             with self.lock:
                 self.rig_done_s += planned
             for k in group:
-                said = plan.attempts(k).get(f"attempt-{attempt}")
+                said = plan.attempts(k).get(naming.attempt_key(attempt))
                 if result.timed_out:
                     fault = f"capture {result.describe()}"
                 elif said is None:
                     fault = f"no record, {result.describe()}"
                 else:
                     fault = said.get("fault")
+                take = f"{plan.root.name} {plan.program} take {k + 1}/{len(plan.frames)}"
                 if fault:
                     faulted.append(k)
-                    plan_fault = f"{plan.program} take {k + 1}/{len(plan.frames)} attempt {attempt}: {fault}"
-                    self.log(f"{plan.root.name} {plan_fault}")
+                    self.log(f"{take} attempt {attempt}: {fault}")
                 else:
-                    self.log(f"{plan.root.name} {plan.program} take {k + 1}/{len(plan.frames)} captured")
+                    self.log(f"{take} captured")
         return faulted
 
     def capture(self, item: Item) -> str:
@@ -389,11 +390,9 @@ class Campaign:
             ks, attempt = faulted, attempt + 1
         last = attempt - 1
         for k in ks:
-            file_fault(
-                item.archive, plan.program, k, plan.attempts(k).get(f"attempt-{last}", {}).get("fault", "?")
-            )
-        said = plan.attempts(ks[0]).get(f"attempt-{last}", {}).get("fault", "no record")
-        return f"capture: take {ks[0] + 1} faulted {self.cfg['attempts']} times, last: {str(said)[:200]}"
+            file_fault(item.archive, plan.program, k, plan.fault(k, last, "?"))
+        said = plan.fault(ks[0], last, "no record")
+        return f"capture: take {ks[0] + 1} faulted {self.cfg['attempts']} times, last: {said[:200]}"
 
     def rig_outcome(self, item: Item, reason: str) -> None:
         """Count a capture's outcome toward the consecutive-failure policy; abort when it is spent.

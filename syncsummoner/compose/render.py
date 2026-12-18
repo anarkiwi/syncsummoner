@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 from pyvmancer.const import ROUTE_HDMI_IN
 
+from syncsummoner import naming
 from syncsummoner.device.profile import ProgramProfile
 from syncsummoner.device.stored import captures
 from syncsummoner.device.transport import qualified
@@ -327,7 +328,7 @@ def _attempt(
         LOG.info("%s", line)
     if not proof.ok:
         LOG.warning(
-            "%s: the take's parameters are not all proven; see %s", program, locktake.evidence_path(out)
+            "%s: the take's parameters are not all proven; see %s", program, naming.evidence_path(out)
         )
     return "take", judged.report
 

@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from syncsummoner.naming import read_program_list
+
 COMPLETE, FAILED, BAD_CONFIG, ABORTED, LOCKED = 0, 1, 2, 3, 4
 
 
@@ -126,9 +128,4 @@ def load_config(path: str | Path) -> Config:
 
 def read_programs(cfg: Config) -> list[tuple[str, str]]:
     """``(name, id)`` for each line of the programs list, in order."""
-    out = []
-    for line in cfg.resolve(cfg["programs"]).read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            name, ident = line.split("\t")[:2]
-            out.append((name.strip(), ident.strip()))
-    return out
+    return read_program_list(cfg.resolve(cfg["programs"]).read_text(encoding="utf-8"))

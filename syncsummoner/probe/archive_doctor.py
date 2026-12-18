@@ -18,6 +18,15 @@ from pyvmancer.diagnose import Finding, format_finding, report
 from syncsummoner.compose import frameline
 from syncsummoner.device.kmsplay import SEGMENT
 from syncsummoner.device.v4l2rec import read_sidecar, sidecar
+from syncsummoner.naming import (
+    done_path,
+    faults_path,
+    logged_faults,
+    meta_path,
+    plan_slug,
+    read_record,
+    rows_path,
+)
 from syncsummoner.probe.archive import ARCHIVE_FPS
 from syncsummoner.progress import LOG, track
 
@@ -40,11 +49,6 @@ def named(paths: Sequence[str | Path]) -> str:
     """The first :data:`NAMED` files by name, then how many more there are."""
     shown = ", ".join(Path(p).name for p in paths[:NAMED])
     return shown + (f" and {len(paths) - NAMED} more" if len(paths) > NAMED else "")
-
-
-def plan_slug(path: str | Path) -> str:
-    """The slug a plan's takes, hold record and done marker are named by."""
-    return Path(path).stem.removeprefix("sweep-")
 
 
 def read_plans(paths: Iterable[str | Path]) -> tuple[dict[str, dict], dict[str, str]]:
@@ -137,7 +141,7 @@ def holds_clip(holds: Sequence[str | Path], clip: str | None) -> Finding:
 
 def remaining(archive: Path, plans: dict[str, dict]) -> dict[str, dict]:
     """Plans with no ``logs/done-<slug>`` marker."""
-    return {p: s for p, s in plans.items() if not (archive / "logs" / f"done-{plan_slug(p)}").exists()}
+    return {p: s for p, s in plans.items() if not done_path(archive, plan_slug(p)).exists()}
 
 
 def rig_seconds(plans: dict[str, dict]) -> float:
@@ -196,16 +200,7 @@ def rig_time(rig_s: float, left: int, total: int, paused: bool) -> Finding:
 
 def attempts(take: Path) -> dict[str, dict]:
     """A take's capture attempts, from its ``.meta.json``."""
-    meta = Path(f"{take}.meta.json")
-    return json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
-
-
-def logged_faults(path: Path) -> list[str]:
-    """The fault messages a ``faults.tsv`` log filed: its last field after time, program and take."""
-    if not path.is_file():
-        return []
-    rows = (line.split("\t", 3) for line in path.read_text(encoding="utf-8").splitlines())
-    return [r[3] for r in rows if len(r) == 4]
+    return read_record(meta_path(take))
 
 
 def take_faults(messages: Sequence[str]) -> Finding:
@@ -278,7 +273,7 @@ def captured(take: Path) -> bool:
 def collected(takes: Iterable[Path]) -> Finding:
     """Every captured take has its collected rows."""
     done = [t for t in takes if captured(t)]
-    missing = [t.name for t in done if not Path(f"{t}.rows.parquet").is_file()]
+    missing = [t.name for t in done if not rows_path(t).is_file()]
     return finding(
         "takes.collected",
         not missing,
@@ -407,7 +402,7 @@ def diagnose(
     shelf = Path(profiles) if profiles else archive / "profiles-each"
     left = remaining(archive, plans)
     takes, rig_s = takes_of(archive), rig_seconds(left)
-    messages = logged_faults(archive / "logs" / "faults.tsv") + [
+    messages = logged_faults(faults_path(archive)) + [
         a["fault"] for t in takes for a in attempts(t).values() if "fault" in a
     ]
     return [

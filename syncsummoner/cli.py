@@ -217,10 +217,10 @@ def _refit_cmd(args: argparse.Namespace) -> int:
     """Fit profiles from an archived run, with no device and no rig time."""
     from syncsummoner import aesthetics
     from syncsummoner.device.recorder import require_ffmpeg
+    from syncsummoner.naming import profile_path, slug
     from syncsummoner.probe.archive import FrameArchive
     from syncsummoner.probe.fit import save_measurements, save_profile
     from syncsummoner.probe.replay import replay
-    from syncsummoner.probe.store import slug
     from syncsummoner.probe.style import measured_styles
 
     require_ffmpeg(args.ffmpeg)
@@ -239,12 +239,12 @@ def _refit_cmd(args: argparse.Namespace) -> int:
     LOG.info("analog above %.2f, digital below %.2f: no labels here, so the band is assumed", *band)
     written = []
     for program, result in sorted(measured.items()):
-        path = out / f"{slug(program)}.yaml"
+        path = profile_path(out, slug(program))
         profile = result.profile
         profile.registered, profile.pointwise = result.behaviour
         profile.style = styles[program]
         save_profile(profile, path, carry_effects=True)
-        save_measurements(result.records, out / f"{slug(program)}.parquet")
+        save_measurements(result.records, path.with_suffix(".parquet"))
         written.append(str(path))
     LOG.info("%d profiles in %s", len(written), out)
     return 0 if written else 1

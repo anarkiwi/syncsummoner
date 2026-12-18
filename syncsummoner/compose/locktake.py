@@ -483,8 +483,3 @@ def add_schedule(directory: str | Path, entries: list[dict]) -> Path:
         json.dumps([e for e in kept if e["program"] not in programs] + entries, indent=1), encoding="utf-8"
     )
     return path
-
-
-def evidence_path(take: str | Path) -> Path:
-    """Where a take's evidence report sits."""
-    return Path(f"{take}.evidence.json")

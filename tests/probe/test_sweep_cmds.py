@@ -10,6 +10,7 @@ import pytest
 
 from syncsummoner.compose.stimulus import Coverage
 from syncsummoner import cli
+from syncsummoner import naming
 from syncsummoner.compose import locktake as LT
 from syncsummoner.compose import response as response_mod
 from syncsummoner.compose import session as SS
@@ -149,11 +150,11 @@ def test_sweep_collect_and_commit_build_the_archive(tmp_path, monkeypatch, capsy
 def test_take_settings_come_from_the_takes_when_they_agree():
     one, two = [{"k": 1, "t": 1, "v": 1}], [{"k": 1, "t": 1, "v": 0}]
     rebooted = [{"k": 1, "t": 1, "v": 1}, {"k": 9, "t": 1, "v": 14}]
-    assert sweep_cmds.take_settings([{"settings": one}, {"settings": rebooted}], None) == one
+    assert sweep_cmds.take_settings([{"settings": one}, {"settings": rebooted}]) == one
     with pytest.raises(ValueError, match="different device settings"):
-        sweep_cmds.take_settings([{"settings": one}, {"settings": two}], None)
+        sweep_cmds.take_settings([{"settings": one}, {"settings": two}])
     with pytest.raises(ValueError, match="--settings"):
-        sweep_cmds.take_settings([], None)
+        sweep_cmds.take_settings([])
 
 
 def test_collect_judges_and_keeps_rows(tmp_path, monkeypatch):
@@ -191,7 +192,7 @@ def test_collect_judges_and_keeps_rows(tmp_path, monkeypatch):
     assert said["settle"] == {"frames": 0, "source": "plan"}
     kept = json.loads((tmp_path / "t.mkv.evidence.json").read_text())
     assert kept["settle"] == said["settle"]
-    assert L.rows_path(tmp_path / "t.mkv").is_file()
+    assert naming.rows_path(tmp_path / "t.mkv").is_file()
 
 
 def test_a_measured_hold_overrides_a_plans_settle_and_says_so(tmp_path):
@@ -291,7 +292,7 @@ def test_commit_refuses_rows_that_waited_no_measured_settle(tmp_path, monkeypatc
 
     def collect(take, _chunk, *, settle, **_kw):
         seen.append(settle)
-        LT.evidence_path(take).write_text(json.dumps({"settle": settle}), encoding="utf-8")
+        naming.evidence_path(take).write_text(json.dumps({"settle": settle}), encoding="utf-8")
         return {"evidence_ok": True}
 
     monkeypatch.setattr(L, "collect", collect)
