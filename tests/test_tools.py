@@ -1,11 +1,12 @@
 """The pure analysis in the rig diagnostic tools."""
 
 import json
+import types
 
 import numpy as np
 import pytest
 
-from tools import certifydrill, certifyfit, chromaphase, latchtick
+from tools import certifydrill, certifyfit, chromaphase, latchtick, signalloss
 
 FIELD_NS = 33_333_333
 POLL_NS = 2_000_000
@@ -167,3 +168,72 @@ def test_certifyfit_transfer_reads_occupied_bins_only():
     a = np.repeat(np.array([20, 200], np.uint8), 2000).reshape(-1, 1, 1, 1)
     rows = certifyfit.transfer(a, a.astype(np.float64) / 2, stride=1)
     assert rows == [[20.0, 10.0], [200.0, 100.0]]
+
+
+def _card(n: int, gaps: dict) -> np.ndarray:
+    """``n`` captures at 60 Hz, the card delivering nothing for ``gaps[k]`` ns before capture ``k``."""
+    from syncsummoner.device.v4l2rec import FRAME
+
+    log = np.zeros(n, FRAME)
+    log["sequence"] = np.arange(n)
+    extra = np.zeros(n, dtype=np.int64)
+    for k, ns in gaps.items():
+        extra[k:] += int(ns)
+    log["t_ns"] = np.arange(n) * 16_666_667 + extra
+    log["digest"] = np.arange(n) // 2
+    return log
+
+
+def test_signalloss_places_each_long_gap_on_the_setting_planned_then():
+    """A card outage starts a loss event, a late capture none; each lands on its clip frame and setpoint."""
+    log = _card(400, {100: 700_000_000, 300: 40_000_000})
+    assert signalloss.loss_events(log["t_ns"], log["sequence"]).tolist() == [99]
+    picked = np.r_[np.arange(10, 100, 2), -np.ones(5, np.int64), np.arange(100, 400, 2)]
+    at = signalloss.clip_frames(log["t_ns"][[99, 5, 398]], picked, log["t_ns"])
+    assert at.tolist() == [44, -1, 199]
+    starts = signalloss.planned_starts(np.array([0, 0, 20, 21, 40, 60]), np.array([0, 0, 1, 1, 2, 4]), 5)
+    assert starts.tolist() == [0, 20, 40, -1, 60]
+    setpoint, into = signalloss.setpoints_at(np.array([0, 19, 44, 75]), starts)
+    assert setpoint.tolist() == [0, 0, 2, 4] and into.tolist() == [0, 19, 4, 15]
+    assert signalloss.chunk_of("take-P-03.mkv") == 3
+    with pytest.raises(ValueError, match="not named"):
+        signalloss.chunk_of("take.mkv")
+
+
+def test_signalloss_counts_coincidences_across_takes_against_shifts():
+    """Events every take shares at one frame coincide beyond any shift; unrelated ones do not."""
+    shared = [np.array([100, 400, 700]) + k for k in range(3)]
+    seen, mean, p = signalloss.shifted_p(shared, 1000, 5, trials=200, rng=np.random.default_rng(0))
+    assert signalloss.coincidences(shared, 5) == seen == 9 and mean < 1 and p < 0.01
+    apart = [np.array([100]), np.array([600])]
+    assert signalloss.shifted_p(apart, 1000, 5, trials=50, rng=np.random.default_rng(0))[2] == 1.0
+
+
+def test_signalloss_reports_a_session_takes_events_on_its_plan(tmp_path, monkeypatch, capsys):
+    """A take's lost spans and events are named on its plan's setpoints, and two takes compared."""
+    from syncsummoner.compose import lock
+    from syncsummoner.device import v4l2rec
+    from syncsummoner.probe import decoded
+    from syncsummoner.probe.locked import plan_sweep, write_plan
+
+    states = np.tile(np.arange(12), (4, 1)) + np.arange(4)[:, None]
+    plan = write_plan(tmp_path / "sweep-P.json", plan_sweep(states, settle=0, hold=50, frames=200))
+    log = _card(500, {100: 700_000_000})
+    picked = np.r_[np.arange(10, 100, 2), -np.ones(21, np.int64), np.arange(100, 368, 2)]
+    found = types.SimpleNamespace(picked=picked)
+    monkeypatch.setattr(lock, "_session_take", lambda *a, **k: found)
+    monkeypatch.setattr(v4l2rec, "read_log", lambda take: log)
+    monkeypatch.setattr(decoded, "features", lambda *a, **k: types.SimpleNamespace(codes=np.zeros(500)))
+    takes = []
+    for name in ("a", "b"):
+        take = tmp_path / name / "take-P-00.mkv"
+        take.parent.mkdir()
+        np.savez(lock.lock_path(take), session=np.array("{}"))
+        takes.append(f"{take}:{plan}")
+    assert signalloss.main([*takes, "--trials", "20", "--within", "3"]) == 0
+    out = capsys.readouterr().out
+    assert "1 loss events in the clip, 0 outside it" in out and "frame    44: setpoint   0 + 44" in out
+    assert "within 3 frames: 1 coincidences" in out
+    np.savez(lock.lock_path(take), flips=np.zeros(1))
+    with pytest.raises(ValueError, match="not a session take"):
+        signalloss.take_events(take, plan, None)
