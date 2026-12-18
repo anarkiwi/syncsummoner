@@ -190,7 +190,9 @@ that memory, the computed table at most a quarter of it, so a table doubling
 between two reads cannot overrun it. Conditions share their nodes in one CUDD
 manager, so no one condition's size bounds it.
 `observe.exhausted` in the cache records the budget a program outgrew; a later
-run with a larger budget tries the BDDs again. `program survey NAME... | all
+run tries the BDDs again only with more than twice that budget, since what a
+process may use drifts between runs by far less and a retry in a budget barely
+larger only grows as far again before it fails. `program survey NAME... | all
 [--jobs N]` builds every analysis judging a take reads, by BDDs alone, and
 prints one JSON line per program with the seconds and peak memory it took, or
 the budget it outgrew. Past its budget, the SAT miter (`program.sat`) answers

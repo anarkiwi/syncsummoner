@@ -129,3 +129,27 @@ def test_the_least_squares_line_keeps_inside_the_polygon():
     assert 0.0 <= u <= 1.0 and 10.0 <= p <= 11.0
     u, p = poly.least_squares(np.array([0, 1, 2]), np.array([0.5, 11.0, 21.5]))
     assert (u, p) == pytest.approx((0.5, 10.5))
+
+
+def test_a_run_with_nothing_named_is_counted_across_a_long_still_stretch_from_its_consecutive_starts():
+    lo, hi, _, truth, period = brackets(0.0, frames=2000)
+    keep = np.r_[0, 1, np.arange(344, truth.size)]
+    lo, hi, truth = lo[keep], hi[keep], truth[keep]
+    wide = (period * (1 - 2.5e-3), period * (1 + 2.5e-3))
+    line = F.fit(lo, hi, np.full(lo.size, -1), 1.1e6, period=wide)
+    assert line.frame.tolist() == (truth - truth[0]).tolist()
+    assert line.strays.size == 0 and line.slack == 0.0
+    least, most = line.polygon.periods
+    assert least <= period <= most and np.ptp(line.polygon.periods) < 1e-3 * period
+
+
+def test_the_least_squares_line_is_the_same_on_any_clock_origin():
+    lo, hi, _, truth, period = brackets(0.0, frames=3000)
+    bounds = (period * (1 + 5e-6), period * (1 + 160e-6))
+    lines = [
+        F.fit(lo + origin, hi + origin, np.full(lo.size, -1), 0.0, period=bounds) for origin in (0.0, 6.2e14)
+    ]
+    assert lines[0].frame.tolist() == lines[1].frame.tolist() == (truth - truth[0]).tolist()
+    assert lines[0].period == pytest.approx(bounds[0], abs=1e-3)
+    assert lines[1].period == pytest.approx(bounds[0], abs=1e-3)
+    assert lines[1].origin - lines[0].origin == pytest.approx(6.2e14, abs=1e3)

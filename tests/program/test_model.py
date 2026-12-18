@@ -151,6 +151,21 @@ def test_an_outgrown_budget_is_retried_only_with_more_memory(tiny, tmp_path):
     assert legacy.conditions(["timing"]) is not None and legacy.method == "bdd"
 
 
+def test_bdds_outgrown_are_retried_only_once_the_budget_has_more_than_doubled(tiny, tmp_path):
+    from syncsummoner.program.model import RETRY_GROWTH  # pylint: disable=import-outside-toplevel
+
+    outgrew = 1 << 30
+    drifted = ProgramModel(tiny.program, tiny.library, cache=tmp_path / "drift")
+    drifted.cache.mkdir(parents=True, exist_ok=True)
+    (drifted.cache / "observe.exhausted").write_text(json.dumps({"budget": outgrew, "reason": "refused"}))
+    drifted.memory = RETRY_GROWTH * outgrew
+    assert drifted.conditions(()) is None and drifted.method == "sat"
+    assert not list(drifted.cache.glob("observe-*.json")), "no analysis is tried in a budget barely larger"
+    doubled = ProgramModel(tiny.program, tiny.library, cache=tmp_path / "drift")
+    doubled.memory = RETRY_GROWTH * outgrew + 1
+    assert doubled.conditions(()) is not None and doubled.method == "bdd"
+
+
 def test_an_analysis_in_a_pool_spends_what_its_process_holds_of_its_share(tiny, tmp_path):
     from syncsummoner.program.model import _analyse  # pylint: disable=import-outside-toplevel
 
