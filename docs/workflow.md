@@ -524,10 +524,10 @@ ss probe refit --archive archive/ --out profiles/
 
 ### Archive every program unattended
 
-`python3 -m syncsummoner.campaign run campaign.json` covers, plans, captures, judges, commits
-and fits every listed program on every archive, retries what failed, measures the effects and
-ends with a summary and an exit code, resumably and without waiting on anyone; see
-[campaign.md](campaign.md).
+`tools/campaign.sh run campaign.json` starts a runner in the image that covers, plans,
+captures, judges, commits and fits every listed program on every archive, retries what failed,
+measures the effects and ends with a summary and an exit code, resumably and without waiting on
+anyone; see [campaign.md](campaign.md).
 
 ### Certify a new firmware against an archive
 

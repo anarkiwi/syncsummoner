@@ -1,4 +1,4 @@
-"""``python3 -m syncsummoner.campaign run|status campaign.json``."""
+"""``python -m syncsummoner.campaign run|status campaign.json``, as tools/campaign.sh runs it in the image."""
 
 import sys
 

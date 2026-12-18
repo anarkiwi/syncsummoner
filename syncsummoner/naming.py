@@ -1,9 +1,7 @@
 """The names of the files a sweep archive keeps per program, and the program and fault lists beside them.
 
-A take's JSON records (its meta and evidence) are read with :func:`read_record`.
-
-Standard library only: the campaign runner reads an archive with these names on a host with nothing else
-installed, while the probe commands write it.
+The probe commands write an archive by these names and the campaign runner and ``probe doctor`` read it;
+a take's JSON records (its meta and evidence) are read with :func:`read_record`.
 """
 
 from __future__ import annotations

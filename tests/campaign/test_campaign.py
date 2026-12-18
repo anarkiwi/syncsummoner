@@ -41,11 +41,7 @@ def make(tmp_path, cues=None, archives=("colour", "bw"), programs=PROGRAMS, **gi
         "exclude": ["Gone"],
         "floor_bytes": 0,
         "heartbeat_s": 3600,
-        "launcher": {
-            "kind": "local",
-            "command": [sys.executable, str(FAKE)],
-            "env": {"FAKE_SPEC": str(spec)},
-        },
+        "launcher": {"command": [sys.executable, str(FAKE)], "env": {"FAKE_SPEC": str(spec)}},
         **given,
     }
     (root / "campaign.json").write_text(json.dumps(raw))
@@ -236,16 +232,16 @@ def test_a_disk_below_its_floor_stops_the_run_without_waiting(tmp_path):
     assert not named(calls(tmp_path), "capture")
 
 
-def test_a_rig_held_by_another_container_stops_the_run(tmp_path):
-    cfg = config.load_config(make(tmp_path))
+def test_a_rig_held_by_another_process_stops_the_run(tmp_path):
+    cfg = config.load_config(make(tmp_path, rig_devices=["/dev/video0"]))
 
     class Held(steps.Launcher):
         def rig_holders(self):
-            return ["other-pipeline"]
+            return ["77 (rig.sh probe sweep capture)"]
 
     assert Campaign(cfg, Held(cfg)).run() == config.ABORTED
     said = json.loads((cfg.root / "summary.json").read_text())
-    assert said["reason"] == "rig busy: held by container other-pipeline"
+    assert said["reason"] == "rig busy: /dev/video0 held by pid 77 (rig.sh probe sweep capture)"
 
 
 def test_failing_effects_fail_the_run(tmp_path):
@@ -378,54 +374,54 @@ def test_sigterm_stops_the_run_kills_its_step_and_leaves_it_resumable(tmp_path):
     assert run(path)[0] == config.COMPLETE
 
 
-def test_the_docker_launcher_runs_rig_steps_with_the_devices_and_cpu_steps_bounded(tmp_path):
-    path = make(tmp_path, release="rel", registry="reg/environments.json", ssh_agent="agent", code="code")
+def test_steps_run_the_package_here_with_the_release_and_cpu_steps_pinned(tmp_path, monkeypatch):
+    path = make(tmp_path, release="rel", registry="reg/environments.json", code="code", job_cpus=2)
     raw = json.loads(path.read_text())
-    raw["launcher"] = {"image": "img:tag", "env": {"EXTRA": 1}}
+    raw["launcher"] = {"env": {"EXTRA": 1}}
     path.write_text(json.dumps(raw))
-    cfg = config.load_config(path)
-    launch = steps.Launcher(cfg)
-    base = path.parent
-    archive = tmp_path / "archive-bw"
-    rig = launch.argv(["probe", "x"], rig=True, archive=archive, name="n1")
-    assert rig[:6] == ["docker", "run", "--rm", "-i", "--name", "n1"]
-    assert rig[rig.index("--entrypoint") + 1 : rig.index("--entrypoint") + 3] == ["sh", "img:tag"]
-    assert rig[-2:] == ["probe", "x"] and "--device" in rig and f"{base}/agent:/ss" in rig
-    assert f"SYNCSUMMONER_CARD={base}/rel/card/programs" in rig
-    assert f"SYNCSUMMONER_SDK={base}/reg/upstream/videomancer-sdk" in rig and "EXTRA=1" in rig
-    assert not [a for a in rig if a.startswith("SYNCSUMMONER_TIMECODE_CACHE")]
-    cpu = launch.argv(["probe", "y"], rig=False, archive=archive, name="n2")
-    assert cpu[:3] == ["nice", "-n", "10"] and cpu[cpu.index("--cpus") + 1] == "8"
-    assert "--device" not in cpu and f"SYNCSUMMONER_TIMECODE_CACHE={archive}/clip/.timecode-cache" in cpu
-    assert "NUMBA_CACHE_DIR=/tmp/numba" in cpu and "NUMBA_CACHE_DIR=/tmp/numba" not in rig
-    assert cpu[-5:] == ["-P", "-m", "syncsummoner.cli", "probe", "y"] and f"PYTHONPATH={base}/code" in cpu
-    raw.pop("code")
-    path.write_text(json.dumps(raw))
-    with pytest.raises(config.ConfigError, match="frozen code"):
-        steps.Launcher(config.load_config(path)).argv([], rig=False, archive=None, name="n")
+    launch = steps.Launcher(config.load_config(path))
+    base, archive = path.parent, tmp_path / "archive-bw"
+    rig = launch.argv(["probe", "x"], rig=True)
+    assert rig == [sys.executable, "-P", "-m", "syncsummoner.cli", "probe", "x"]
+    monkeypatch.setattr(steps.os, "sched_getaffinity", lambda _: {0, 1, 2, 3, 4})
+    assert launch.argv(["probe", "y"], rig=False)[:6] == ["taskset", "-c", "0,1", "nice", "-n", "10"]
+    steps.SLOT.index = 2
+    try:
+        assert launch.cpus() == [0, 4]
+    finally:
+        del steps.SLOT.index
+    env = launch.env(archive, rig=False)
+    assert env["SYNCSUMMONER_CARD"] == f"{base}/rel/card/programs" and env["EXTRA"] == "1"
+    assert env["SYNCSUMMONER_SDK"] == f"{base}/reg/upstream/videomancer-sdk"
+    assert env["SYNCSUMMONER_TIMECODE_CACHE"] == f"{archive}/clip/.timecode-cache"
+    assert env["PYTHONPATH"] == f"{base}/code" and launch.cwd() == f"{base}/code"
+    assert env["PATH"] == os.environ["PATH"] and env["NUMBA_CACHE_DIR"] == "/tmp/numba"
+    rigged = launch.env(archive, rig=True)
+    assert {k: rigged.get(k) for k in ("SYNCSUMMONER_TIMECODE_CACHE", "NUMBA_CACHE_DIR")} == {
+        k: os.environ.get(k) for k in ("SYNCSUMMONER_TIMECODE_CACHE", "NUMBA_CACHE_DIR")
+    }
 
 
-def test_the_docker_launcher_names_containers_holding_the_rig(tmp_path, monkeypatch):
-    raw_path = make(tmp_path)
-    raw = json.loads(raw_path.read_text())
-    raw["launcher"] = {}
-    raw_path.write_text(json.dumps(raw))
-    launch = steps.Launcher(config.load_config(raw_path))
-    said = []
+def test_the_rig_holders_are_processes_outside_the_runner_with_a_rig_device_open(tmp_path):
+    proc = tmp_path / "proc"
 
-    def fake(argv, **_):
-        said.append(argv)
-        out = {"ps": "a1\nb2\n", "inspect": "/rigged|/dev/ttyACM0,/dev/snd,\n/cpu|\n", "rm": ""}[argv[1]]
-        return subprocess.CompletedProcess(argv, 0, stdout=out)
+    def process(pid, parent, held, command):
+        fds = proc / str(pid) / "fd"
+        fds.mkdir(parents=True)
+        (proc / str(pid) / "stat").write_text(f"{pid} (x y) S {parent} 1 1")
+        (proc / str(pid) / "cmdline").write_bytes(command.encode().replace(b" ", b"\0"))
+        for k, target in enumerate(held):
+            (fds / str(k)).symlink_to(target)
 
-    monkeypatch.setattr(steps.subprocess, "run", fake)
-    assert launch.rig_holders() == ["rigged"]
-    launch.kill("n9")
-    assert said[-1] == ["docker", "rm", "-f", "n9"]
-    monkeypatch.setattr(
-        steps.subprocess, "run", lambda argv, **_: subprocess.CompletedProcess(argv, 0, stdout="")
-    )
-    assert not launch.rig_holders()
+    me = os.getpid()
+    process(me, 1, [], "campaign run")
+    process(me + 1, me, ["/dev/video0"], "my capture")
+    process(me + 2, 1, ["/dev/snd/pcmC1D0c", "/dev/null"], "other capture")
+    process(me + 3, 1, ["/dev/null"], "idle")
+    process(me + 4, 1, ["/dev/sndx"], "not a rig device")
+    cfg = config.load_config(make(tmp_path))
+    assert steps.Launcher(cfg, proc).rig_holders() == [f"{me + 2} (other capture)"]
+    assert steps.cmdline(proc, 1) is None
 
 
 def test_the_pool_starts_one_task_at_a_time_while_memory_is_short():
@@ -442,10 +438,6 @@ def test_the_pool_starts_one_task_at_a_time_while_memory_is_short():
         assert len(spans) == 6 and overlap == expect
 
 
-def test_mem_available_reads_the_kernel_figure():
-    assert steps.mem_available() > 0
-
-
 def test_the_plan_index_finds_new_plans_only_on_a_rescan(tmp_path):
     takes = tmp_path / "a" / "takes"
     takes.mkdir(parents=True)
@@ -457,16 +449,6 @@ def test_the_plan_index_finds_new_plans_only_on_a_rescan(tmp_path):
     assert index.find(tmp_path / "a", "P") is None
     plan = index.find(tmp_path / "a", "P", rescan=True)
     assert plan.slug == "P" and plan.seconds([0]) == pytest.approx(5.0) and plan.next_step() == "capture"
-
-
-def test_the_runner_imports_nothing_beyond_the_standard_library():
-    probe = (
-        "import sys, syncsummoner.campaign.cli; "
-        "heavy = {'numpy', 'yaml', 'tqdm', 'pyvmancer', 'scipy'}; "
-        "print(sorted({m.split('.')[0] for m in sys.modules} & heavy))"
-    )
-    out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "[]"
 
 
 def test_the_syncsummoner_command_reaches_the_campaign(tmp_path, capsys):

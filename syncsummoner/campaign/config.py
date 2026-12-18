@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -47,14 +46,8 @@ DEFAULTS: dict[str, Any] = {
         "effects_s": 43200.0,
         "doctor_s": 900.0,
     },
-    "launcher": {
-        "kind": "docker",
-        "image": "syncsummoner:upgrade",
-        "mounts": ["/scratch"],
-        "devices": ["/dev/video0", "/dev/ttyACM0", "/dev/snd"],
-        "groups": ["dialout", "audio", "video"],
-        "env": {},
-    },
+    "rig_devices": ["/dev/video0", "/dev/ttyACM0", "/dev/snd"],
+    "launcher": {"env": {}},
 }
 
 
@@ -69,13 +62,6 @@ class ConfigError(Exception):
 def now() -> str:
     """Local time as logged."""
     return f"{datetime.now():%F %T}"
-
-
-def write_atomic(path: Path, text: str) -> None:
-    """Replace ``path`` with ``text`` so a reader sees the old or the new file, never a part."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
 
 
 @dataclass

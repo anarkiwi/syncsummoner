@@ -24,10 +24,11 @@ from syncsummoner.campaign.config import (
     Config,
     now,
     read_programs,
-    write_atomic,
 )
 from syncsummoner.campaign.plan import Plan, PlanIndex, file_fault, shelve
-from syncsummoner.campaign.steps import Launcher, Pool, Result, Steps, mem_available
+from syncsummoner.campaign.steps import Launcher, Pool, Result, Steps
+from syncsummoner.probe.store import atomic_write
+from syncsummoner.program.observe import memory_limit
 
 
 @dataclass
@@ -49,6 +50,11 @@ class Item:
         return f"{self.archive.name} {self.name}"
 
 
+def write_text(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` so a reader sees the old or the new file, never a part."""
+    atomic_write(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))
+
+
 def capture_order(items: list[Item], archives: list[Path], current: Path | None) -> list[Item]:
     """Items grouped by archive, the archive whose clip the Pi holds first, then campaign order."""
     rank = {a: i for i, a in enumerate(archives)}
@@ -60,7 +66,7 @@ def capture_order(items: list[Item], archives: list[Path], current: Path | None)
 class Campaign:
     """One run of a campaign, from the files its steps left to every program archived or failed."""
 
-    def __init__(self, cfg: Config, launcher: Launcher | None = None, *, available=mem_available):
+    def __init__(self, cfg: Config, launcher: Launcher | None = None, *, available=memory_limit):
         self.cfg = cfg
         self.launcher = launcher or Launcher(cfg)
         self.steps = Steps(self.launcher)
@@ -158,7 +164,7 @@ class Campaign:
     def write_status(self) -> None:
         """Rewrite status.json atomically."""
         with self.lock:
-            write_atomic(self.cfg.root / "status.json", json.dumps(self.status(), indent=1) + "\n")
+            write_text(self.cfg.root / "status.json", json.dumps(self.status(), indent=1) + "\n")
 
     def doing(self, what: str) -> None:
         """Note the step under way."""
@@ -334,7 +340,7 @@ class Campaign:
             )
         holders = self.launcher.rig_holders()
         if holders:
-            raise Abort(f"rig busy: held by container {', '.join(holders)}")
+            raise Abort(f"rig busy: {', '.join(self.cfg['rig_devices'])} held by pid {'; '.join(holders)}")
 
     def session(self, plan: Plan, ks: list[int], attempt: int) -> list[int]:
         """Capture ``ks`` at ``attempt``, every take as one session or each alone; the takes that faulted."""
@@ -578,7 +584,7 @@ class Campaign:
             self.phase = "aborted" if reason else "finished"
             self.current, self.last_error = "", reason or self.last_error
         summary = {"finished": now(), "exit": code, "reason": reason, "archives": counts}
-        write_atomic(self.cfg.root / "summary.json", json.dumps(summary, indent=1) + "\n")
+        write_text(self.cfg.root / "summary.json", json.dumps(summary, indent=1) + "\n")
         self.write_status()
         for line in table(summary).splitlines():
             self.log(line)
