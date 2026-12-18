@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from syncsummoner import cli
+from syncsummoner import naming
 from syncsummoner.device.profile import ProgramProfile, Source
 from syncsummoner.probe import certify as C
 from syncsummoner.probe import certify_effects as ce
@@ -224,7 +225,7 @@ def test_run_effects_says_why_a_run_has_nothing_to_measure(tmp_path):
         profiles=profiles, commit=Fakes({}).commit, measure=Fakes({}).measure, work=tmp_path / "w"
     )
     plan = runs[1] / "archive-colour" / "sweep-Lin.json"
-    L.rows_path(sweep_cmds.take_path(plan.parent, "Lin", 0)).unlink()
+    naming.rows_path(sweep_cmds.take_path(plan.parent, "Lin", 0)).unlink()
     said = ce.run_effects(runs[1], "archive-colour", ["Lin"], rig, settings=None)
     assert said["Lin"].startswith("takes not collected")
     plan.unlink()

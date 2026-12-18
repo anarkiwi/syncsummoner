@@ -23,6 +23,7 @@ from syncsummoner.compose.lock import Attribution, attribute_take
 from syncsummoner.compose.score import Layer, Score
 from syncsummoner.compose.takecheck import CheckReport, check_takes
 from syncsummoner.device.recorder import TakeReport, inspect_luma
+from syncsummoner.naming import evidence_path, meta_path, read_record
 from syncsummoner.probe import decoded
 from syncsummoner.progress import LOG, configure
 
@@ -123,7 +124,7 @@ def judge_take(
         features=features,
         source=source,
     )
-    locktake.evidence_path(take).write_text(proof.to_json(), encoding="utf-8")
+    evidence_path(take).write_text(proof.to_json(), encoding="utf-8")
     report = inspect_luma(features.luma, start=found.first_capture)
     check = None
     if score is not None:
@@ -160,8 +161,8 @@ def recorded(take: str | Path, options: dict) -> dict:
 
     config = options["config"]
     score = Score.load(Path(options["score"])) if options["score"] else None
-    meta_path = Path(f"{take}.meta.json")
-    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+    meta_file = meta_path(take)
+    meta = read_record(meta_file)
     try:
         with threadpool_limits(options["threads"]):
             judged = judge_take(
@@ -195,7 +196,7 @@ def recorded(take: str | Path, options: dict) -> dict:
             "usable": bool(judged.report.usable),
             **({} if judged.check is None else {"check_failed": [str(s) for s in judged.check.failed]}),
         }
-    meta_path.write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
+    meta_file.write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
     return meta["judged"]
 
 

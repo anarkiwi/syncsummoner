@@ -66,10 +66,9 @@ class Launcher:
 
     def argv(self, args: list[str], *, rig: bool, archive: Path | None, name: str) -> list[str]:
         """The command for one step."""
-        env = self.env(archive, rig)
         if self.spec["kind"] == "local":
             return [*self.spec.get("command", [sys.executable, "-m", "syncsummoner.cli"]), *args]
-        return self._docker(args, env, rig=rig, name=name)
+        return self._docker(args, self.env(archive, rig), rig=rig, name=name)
 
     def popen_env(self) -> dict[str, str] | None:
         """The environment the launched process itself gets."""

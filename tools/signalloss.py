@@ -8,13 +8,13 @@ Usage: ``python -P -m tools.signalloss take-<program>-00.mkv:sweep-<program>.jso
 from __future__ import annotations
 
 import argparse
-import re
 from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
 
 from syncsummoner.compose import frameline
+from syncsummoner.naming import take_chunk
 from syncsummoner.progress import track
 
 #: A frame log gap at least this long is the card losing the device's signal, not a late capture.
@@ -81,14 +81,6 @@ def shifted_p(
     return seen, float(null.mean()), float((1 + np.count_nonzero(null >= seen)) / (1 + trials))
 
 
-def chunk_of(take: str | Path) -> int:
-    """The plan chunk a sweep take recorded, from its ``-NN.mkv`` name."""
-    found = re.search(r"-(\d+)\.mkv$", str(take))
-    if found is None:
-        raise ValueError(f"{take}: not named as a sweep take")
-    return int(found.group(1))
-
-
 def take_events(take: str | Path, plan: str | Path, config: Any) -> dict:
     """A session take's loss events on its clip frames and plan setpoints, and its lost clip frames."""
     from syncsummoner.compose import lock  # pylint: disable=import-outside-toplevel
@@ -103,7 +95,7 @@ def take_events(take: str | Path, plan: str | Path, config: Any) -> dict:
     codes = decoded.features(take, decoded.Spec.of(config)).codes
     session_take = lock._session_take  # pylint: disable=protected-access
     found = session_take(take, record, codes, log, bits=config.bits)
-    chunk = read_plan(plan)[0][chunk_of(take)]
+    chunk = read_plan(plan)[0][take_chunk(take)]
     at = clip_frames(log["t_ns"][loss_events(log["t_ns"], log["sequence"])], found.picked, log["t_ns"])
     inside = at[at >= 0]
     setpoint, into = setpoints_at(

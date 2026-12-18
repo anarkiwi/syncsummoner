@@ -26,7 +26,7 @@ from syncsummoner import aesthetics
 from syncsummoner.device.stored import captures
 from syncsummoner.probe.archive import EXCHANGED, GAP, FrameArchive, stimulus_of
 from syncsummoner.probe.chroma import SWAP
-from syncsummoner.probe.store import slug
+from syncsummoner.naming import profile_path, slug
 from syncsummoner.progress import LOG, configure, track
 
 __all__ = [
@@ -35,6 +35,7 @@ __all__ = [
     "clip_frames",
     "clip_kind",
     "decode",
+    "entry_of",
     "factor",
     "lookup",
     "measure",
@@ -42,6 +43,7 @@ __all__ = [
     "sheet",
     "summarise",
     "thumb",
+    "write_effects",
 ]
 
 #: Profile keys for a clip with no chroma, and for one with.
@@ -352,20 +354,32 @@ def stimulus_record(directory: str | Path, stimulus: dict) -> dict:
     raise FileNotFoundError(f"no stimulus record for {stimulus['clip']}; effects need a synthetic clip")
 
 
-def _effects_cmd(args: argparse.Namespace) -> int:
+def entry_of(directory: str | Path, stimulus: dict, settings: list[dict]) -> tuple[str, dict]:
+    """The clip kind measured settings belong under in a profile, and their entry there less the settings."""
+    kind, saturation = clip_kind(stimulus_record(directory, stimulus))
+    return kind, {"clip": stimulus["clip"], "saturation": saturation, "summary": summarise(settings)}
+
+
+def write_effects(path: Path, kind: str, entry: dict, settings: list[dict]) -> bool:
+    """Put ``entry`` and its ``settings`` under ``kind`` in the profile at ``path``; False with none there."""
     from syncsummoner.probe.fit import load_profile, save_profile  # pylint: disable=import-outside-toplevel
 
+    if not path.is_file():
+        return False
+    profile = load_profile(path)
+    profile.effects = {**profile.effects, kind: {**entry, "settings": settings}}
+    save_profile(profile, path)
+    return True
+
+
+def _effects_cmd(args: argparse.Namespace) -> int:
     programs = None if args.program == "all" else args.program.split(",")
     found = measure(args.archive, programs, jobs=args.jobs, ffmpeg=args.ffmpeg, sheets=args.sheets)
     written = []
     for program, (stimulus, settings) in sorted(found.items()):
-        kind, saturation = clip_kind(stimulus_record(args.archive, stimulus))
-        entry = {"clip": stimulus["clip"], "saturation": saturation, "summary": summarise(settings)}
-        path = Path(args.profiles) / f"{slug(program)}.yaml"
-        if path.is_file():
-            profile = load_profile(path)
-            profile.effects = {**profile.effects, kind: {**entry, "settings": settings}}
-            save_profile(profile, path)
+        kind, entry = entry_of(args.archive, stimulus, settings)
+        path = profile_path(args.profiles, slug(program))
+        if write_effects(path, kind, entry, settings):
             written.append(str(path))
         else:
             LOG.warning("%s: no profile at %s to write its effects into", program, path)

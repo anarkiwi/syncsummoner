@@ -14,6 +14,7 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
+from syncsummoner.naming import rows_path
 from syncsummoner.probe import certify as cf
 from syncsummoner.probe import certify_compare as cc
 from syncsummoner.progress import LOG, track
@@ -22,6 +23,8 @@ from syncsummoner.progress import LOG, track
 BINS = np.arange(0, 257, 16)
 #: Every this-many-th pixel of the paired pictures enters the fit.
 STRIDE = 7
+#: Fewest sampled pixels a luma bin needs to enter the transfer.
+BIN_PIXELS = 100
 
 
 def paired(archived: cc.Side, certified: cc.Side) -> tuple[np.ndarray, np.ndarray]:
@@ -58,7 +61,7 @@ def transfer(a: np.ndarray, c: np.ndarray, *, stride: int = STRIDE) -> list[list
     rows = []
     for b in range(len(BINS) - 1):
         hit = which == b
-        if hit.sum() >= 100:
+        if hit.sum() >= BIN_PIXELS:
             rows.append([round(float(x[hit].mean()), 2), round(float(y[hit].mean()), 2)])
     return rows
 
@@ -68,7 +71,6 @@ def fit_canary(
 ) -> dict:
     """One canary's planes fitted over all its takes."""
     from syncsummoner.probe.fit import load_measurements  # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.locked import rows_path  # pylint: disable=import-outside-toplevel
 
     pairs = []
     for arch, cert in zip(canary.takes, certified):
@@ -108,13 +110,10 @@ def fit_all(certify_dir: Path, roots: Sequence[cf.Root], features: Callable[[str
     """Every canary of the battery under ``certify_dir`` fitted against its archive."""
     from syncsummoner.probe.sweep_cmds import take_path  # pylint: disable=import-outside-toplevel
 
-    battery = json.loads((certify_dir / "battery.json").read_text())
-    by_label = {r.label: r for r in roots}
     found = []
-    for raw in track(battery["canaries"], desc="fit", unit="canary"):
-        if raw["archive"] in by_label:
-            raw = {**raw, "takes": [str(by_label[raw["archive"]].takes / Path(t).name) for t in raw["takes"]]}
-        canary = cf.Candidate.from_dict(raw)
+    for canary in track(
+        cf.canaries_of(cf.read_json(certify_dir / "battery.json"), roots), desc="fit", unit="canary"
+    ):
         certified = [
             take_path(certify_dir / canary.archive, canary.program, k) for k in range(len(canary.takes))
         ]

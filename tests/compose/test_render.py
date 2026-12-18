@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from pyvmancer import CcMapError
 
+from syncsummoner import naming
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import locktake
 from syncsummoner.compose import session as compose_session
@@ -264,7 +265,7 @@ def test_a_locked_take_is_proven_and_judged_once_its_cc_map_holds(monkeypatch, t
         assert rig.take.shows(np.load(L.picked_path(out)))
         assert rig.log[-2] == ("evidence", "Teletext", "tc.mkv", "take.mkv"), "proven against the clip played"
         assert rig.log[-1] == ("inspect", int(np.flatnonzero(rig.take.shown() == 0)[0]))
-        assert json.loads(locktake.evidence_path(out).read_text(encoding="utf-8")) == {"ok": True}
+        assert json.loads(naming.evidence_path(out).read_text(encoding="utf-8")) == {"ok": True}
 
 
 def test_an_unproven_take_is_reported_and_still_judged(monkeypatch, tmp_path, caplog):
@@ -272,7 +273,7 @@ def test_an_unproven_take_is_reported_and_still_judged(monkeypatch, tmp_path, ca
     out = tmp_path / "take.mkv"
     assert render_locked(rig, out) == PROBED
     assert rig.steps[-2:] == ["evidence", "inspect"]
-    assert json.loads(locktake.evidence_path(out).read_text(encoding="utf-8")) == {"ok": False}
+    assert json.loads(naming.evidence_path(out).read_text(encoding="utf-8")) == {"ok": False}
     assert "Teletext: the take's parameters are not all proven" in caplog.text
 
 

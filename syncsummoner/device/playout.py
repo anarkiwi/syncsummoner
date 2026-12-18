@@ -43,7 +43,7 @@ DEFAULT_LOOP_FPS = 10.0
 UPLOAD_TIMEOUT = 300.0
 #: Bytes of a clip sent per ssh call, so each call stays inside its timeout on a slow link.
 UPLOAD_CHUNK = 32 << 20
-#: Measured ~10x on 565 codeframes, so the upload is bounded by the link, not the CPU.
+#: The fastest level: the upload is bounded by the link, not the CPU.
 GZIP_LEVEL = 1
 RUNNING, STOPPED = "RUNNING", "STOPPED"
 #: :data:`~syncsummoner.device.kmsplay.RECORD` as a numpy record.

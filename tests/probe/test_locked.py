@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from syncsummoner import naming
 from syncsummoner.compose import evidence as ev
 from syncsummoner.probe import locked as L
 from syncsummoner.probe.archive import GAP, MJPEG_PIX_FMT, FrameArchive, FrameRow
@@ -122,7 +123,7 @@ def test_plans_and_rows_round_trip(tmp_path):
         program="p",
     )
     L.save_rows(tmp_path / "t.mkv", rows)
-    assert len(load_measurements(L.rows_path(tmp_path / "t.mkv"))) == back[0].frames
+    assert len(load_measurements(naming.rows_path(tmp_path / "t.mkv"))) == back[0].frames
 
 
 def test_takes_join_into_one_archive_of_every_capture(tmp_path):

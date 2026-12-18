@@ -11,7 +11,6 @@ import enum
 import hashlib
 import json
 import os
-import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -19,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from syncsummoner.device.profile import MeasurementRecord
+from syncsummoner.naming import slug
 from syncsummoner.probe.fit import load_measurements, save_measurements
 
 __all__ = [
@@ -36,7 +36,6 @@ __all__ = [
 STORE_SCHEMA_VERSION = 1
 #: Where the manifest's per-program file names are rooted.
 PROGRAM_DIR = "sd:/programs"
-_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 class KeyKind(enum.Enum):
@@ -118,14 +117,6 @@ def program_key(
     return ProgramKey(
         program, _firmware(transport) if firmware is None else str(firmware), KeyKind.NAME_FIRMWARE
     )
-
-
-def slug(program: str) -> str:
-    """Filesystem-safe stem, disambiguated when characters had to be replaced."""
-    safe = _UNSAFE.sub("_", program).strip("._-")
-    if safe == program:
-        return safe
-    return f"{safe or 'program'}-{hashlib.sha256(program.encode('utf-8')).hexdigest()[:8]}"
 
 
 def temp_sibling(path: Path) -> Path:

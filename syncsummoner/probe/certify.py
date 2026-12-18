@@ -17,6 +17,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 
+from syncsummoner import naming
 from syncsummoner.probe import certify_compare as cc
 from syncsummoner.probe import certify_effects as ce
 from syncsummoner.progress import LOG, human, stage, track
@@ -218,8 +219,7 @@ def candidates(
     """Every program committed to ``root`` whose plan and collected takes are kept, as a canary."""
     from syncsummoner.probe import decoded  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe.archive import FrameArchive  # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.locked import read_plan, rows_path  # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.store import slug  # pylint: disable=import-outside-toplevel
+    from syncsummoner.probe.locked import read_plan  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe.sweep_cmds import take_path  # pylint: disable=import-outside-toplevel
 
     spec = spec or decoded.Spec()
@@ -227,13 +227,13 @@ def candidates(
     measured: dict[str, float] = {}
     out = []
     for program, meta in sorted(FrameArchive(root.frames).committed().items()):
-        plan = root.takes / f"sweep-{slug(program)}.json"
+        plan = naming.plan_path(root.takes, naming.slug(program))
         if not plan.is_file():
             LOG.warning("%s: %s has no sweep plan %s; not a canary", root.label, program, plan.name)
             continue
         chunks, said = read_plan(plan)
         takes = [take_path(root.takes, program, k) for k in range(len(chunks))]
-        if not all(rows_path(t).is_file() for t in takes):
+        if not all(naming.rows_path(t).is_file() for t in takes):
             LOG.warning("%s: %s has takes with no rows; not a canary", root.label, program)
             continue
         try:
@@ -468,20 +468,12 @@ def loop_doctor(fmt: str, host: str | None) -> dict:  # pragma: no cover - needs
 
 def next_attempt(takes: Iterable[Path]) -> int:
     """One more than the highest attempt any of ``takes`` recorded."""
-    seen = [0]
-    for take in takes:
-        meta = take.with_name(take.name + ".meta.json")
-        if meta.is_file():
-            seen += [int(k.split("-", 1)[1]) for k in read_json(meta) if k.startswith("attempt-")]
-    return max(seen) + 1
+    return max((naming.last_attempt(naming.read_record(naming.meta_path(t))) for t in takes), default=0) + 1
 
 
 def archived_settle(take: str | Path) -> dict | None:
     """The settle an archived take's rows waited, as its evidence report records it."""
-    from syncsummoner.compose.locktake import evidence_path  # pylint: disable=import-outside-toplevel
-
-    path = evidence_path(take)
-    return read_json(path).get("settle") if path.is_file() else None
+    return naming.read_record(naming.evidence_path(take)).get("settle")
 
 
 @dataclass
@@ -506,7 +498,6 @@ def capture(
     Each canary's archived plan is copied under ``out/<archive>/`` and captured as one session; its takes
     are collected waiting the settle their archived takes waited. A canary already collected is skipped.
     """
-    from syncsummoner.probe.locked import rows_path  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe.sweep_cmds import take_path  # pylint: disable=import-outside-toplevel
 
     out = Path(out)
@@ -534,13 +525,13 @@ def capture(
         directory.mkdir(parents=True, exist_ok=True)
         plan = directory / Path(canary.plan).name
         takes = [take_path(directory, canary.program, k) for k in range(len(canary.takes))]
-        if not again and plan.is_file() and all(rows_path(t).is_file() for t in takes):
+        if not again and plan.is_file() and all(naming.rows_path(t).is_file() for t in takes):
             LOG.info("canary %d/%d %s: already collected", n, total, canary.program)
             left -= canary.rig_s
             continue
         shutil.copyfile(canary.plan, plan)
         for take in takes:
-            rows_path(take).unlink(missing_ok=True)
+            naming.rows_path(take).unlink(missing_ok=True)
         LOG.info(
             "canary %d/%d %s on %s: %d takes, about %s; %s of the battery left",
             n,
@@ -624,20 +615,22 @@ def judge(
     """One canary's verdict: its takes against its archived ones, setting by setting."""
     from syncsummoner.probe.archive import GAP  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe.fit import load_measurements  # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.locked import rows_path  # pylint: disable=import-outside-toplevel
 
     setpoint, mad, archived, swapped, missing = [], [], set(), False, []
     for arch, cert in zip(canary.takes, certified):
-        rows = load_measurements(rows_path(arch))
+        rows = load_measurements(naming.rows_path(arch))
         archived |= {int(r["setpoint"]) for r in rows if int(r["setpoint"]) != GAP}
-        if not rows_path(cert).is_file():
+        if not naming.rows_path(cert).is_file():
             missing.append(str(cert))
             continue
         exchanged, judged = chroma_verdict(arch)
         a = cc.Side.of_rows(rows, features(arch, False).small, exchanged=exchanged, judged=judged)
         exchanged, judged = chroma_verdict(cert)
         c = cc.Side.of_rows(
-            load_measurements(rows_path(cert)), features(cert, True).small, exchanged=exchanged, judged=judged
+            load_measurements(naming.rows_path(cert)),
+            features(cert, True).small,
+            exchanged=exchanged,
+            judged=judged,
         )
         said = cc.compare_take(a, c, free_chroma=canary.program != PASSTHRU)
         setpoint.append(said["setpoint"])

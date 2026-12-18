@@ -8,16 +8,17 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from syncsummoner import naming
 from syncsummoner.campaign.config import now
 
 
 class Plan:
-    """A sweep plan's takes and where each step leaves its files, as pipeline.py read them."""
+    """A sweep plan's takes and where each archiving step leaves its files."""
 
     def __init__(self, path: Path, fps: float):
         said = json.loads(path.read_text(encoding="utf-8"))
         self.path, self.program, self.source = path, said["program"], said["source"]
-        self.slug = path.stem.removeprefix("sweep-")
+        self.slug = naming.plan_slug(path)
         self.root = path.parent.parent
         self.fps = fps
         self.frames = [int(c["frames"]) for c in said["chunks"]]
@@ -26,11 +27,11 @@ class Plan:
 
     def take(self, k: int) -> Path:
         """Take ``k``'s video."""
-        return self.path.parent / f"take-{self.slug}-{k:02d}.mkv"
+        return naming.take_path(self.path.parent, self.slug, k)
 
     def attempts(self, k: int) -> dict:
         """Take ``k``'s capture records by attempt."""
-        meta = Path(f"{self.take(k)}.meta.json")
+        meta = naming.meta_path(self.take(k))
         try:
             return json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -38,7 +39,11 @@ class Plan:
 
     def last(self, k: int) -> int:
         """The highest attempt recorded for take ``k``."""
-        return max((int(a.split("-")[1]) for a in self.attempts(k)), default=0)
+        return naming.last_attempt(self.attempts(k))
+
+    def fault(self, k: int, attempt: int, missing: str) -> str:
+        """Why take ``k``'s ``attempt`` faulted, ``missing`` when it recorded no fault."""
+        return str(self.attempts(k).get(naming.attempt_key(attempt), {}).get("fault", missing))
 
     def uncaptured(self) -> list[int]:
         """The takes not on disk with an attempt that did not fault."""
@@ -56,7 +61,7 @@ class Plan:
     @property
     def hold(self) -> Path:
         """The program's measured hold."""
-        return self.root / "holds" / f"hold-{self.slug}.json"
+        return naming.hold_path(self.root / "holds", self.slug)
 
     @property
     def committed(self) -> Path:
@@ -66,17 +71,17 @@ class Plan:
     @property
     def profile(self) -> Path:
         """The program's fitted profile."""
-        return self.root / "profiles-each" / f"{self.slug}.yaml"
+        return naming.profile_path(self.root / "profiles-each", self.slug)
 
     @property
     def done(self) -> Path:
         """The marker the last step leaves."""
-        return self.root / "logs" / f"done-{self.slug}"
+        return naming.done_path(self.root, self.slug)
 
     def settled_by_hold(self, k: int) -> bool:
         """Take ``k`` was judged with the program's measured hold."""
         try:
-            said = json.loads(Path(f"{self.take(k)}.evidence.json").read_text(encoding="utf-8"))
+            said = json.loads(naming.evidence_path(self.take(k)).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
         return said.get("settle", {}).get("source") == str(self.hold)
@@ -87,7 +92,7 @@ class Plan:
         steps = (
             ("done", lambda: not self.done.exists()),
             ("capture", lambda: not self.uncaptured()),
-            ("collect", lambda: all(Path(f"{self.take(k)}.rows.parquet").is_file() for k in ks)),
+            ("collect", lambda: all(naming.rows_path(self.take(k)).is_file() for k in ks)),
             ("hold", self.hold.is_file),
             ("collect-hold", lambda: all(self.settled_by_hold(k) for k in ks)),
             ("commit", self.committed.is_file),
@@ -134,13 +139,12 @@ def shelve(plan: Plan, k: int, attempt: int) -> None:
     take = plan.take(k)
     for path in sorted(take.parent.glob(take.name + "*")):
         (shutil.copy2 if path.name.endswith(".meta.json") else shutil.move)(str(path), str(where / path.name))
-    said = plan.attempts(k).get(f"attempt-{attempt}", {})
     (where / "README").write_text(
-        f"{plan.program} take {k} attempt {attempt}: {said.get('fault', 'not judged ok')}\n"
+        f"{plan.program} take {k} attempt {attempt}: {plan.fault(k, attempt, 'not judged ok')}\n"
     )
 
 
 def file_fault(root: Path, program: str, k: int, why: str) -> None:
-    """Append a fault to the archive's faults.tsv."""
-    with (root / "logs" / "faults.tsv").open("a", encoding="utf-8") as handle:
-        handle.write(f"{now()}\t{program}\t{k}\t{why}\n")
+    """Append a fault to the archive's faults log."""
+    with naming.faults_path(root).open("a", encoding="utf-8") as handle:
+        handle.write(naming.fault_line(now(), program, k, why))

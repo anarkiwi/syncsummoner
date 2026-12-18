@@ -1,8 +1,9 @@
 """The ``upgrade`` commands: fetch a release set, install and verify it, and what it leaves to archive.
 
 ``upgrade plan`` keys every program of the new sources on its content and a certified class, and lists
-those no archive directory holds (nor marks dark) under that key, as the ``name<TAB>program id`` list
-``plan.sh`` reads. A program whose ``supported_timings`` exclude the session format is not archivable.
+those no archive directory holds (nor marks dark) under that key, as the ``name<TAB>program id`` list a
+campaign archives (docs/campaign.md). A program whose ``supported_timings`` exclude the session format
+is not archivable.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
+from syncsummoner import naming
 from syncsummoner.device import cardsync, release
 from syncsummoner.probe.archive import FrameArchive
 from syncsummoner.probe.environment import Registry
@@ -71,8 +73,8 @@ def plan(
 
 
 def program_list(rows: Sequence[dict[str, Any]]) -> str:
-    """The programs left to archive as ``plan.sh`` reads them: ``name<TAB>program id`` per line."""
-    return "".join(f"{r['program']}\t{r['program_id']}\n" for r in rows if r["status"] == TO_ARCHIVE)
+    """The programs left to archive, as a campaign's ``programs`` list."""
+    return naming.program_list((r["program"], r["program_id"]) for r in rows if r["status"] == TO_ARCHIVE)
 
 
 def _plan_cmd(args: argparse.Namespace) -> int:
@@ -219,6 +221,6 @@ def add_parser(sub: Any) -> None:
     node.add_argument("--registry", help="environment registry (default: $SYNCSUMMONER_ENVIRONMENTS)")
     node.add_argument("--class", dest="class_id", required=True, help="the environment class, e.g. E1")
     node.add_argument("--format", default="1080p30", help="the session format")
-    node.add_argument("--out", help="write the programs to archive here, as plan.sh's name<TAB>id list")
+    node.add_argument("--out", help="write the programs to archive here, as a campaign's name<TAB>id list")
     node.add_argument("--json", action="store_true")
     node.set_defaults(func=_plan_cmd)

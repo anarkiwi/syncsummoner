@@ -195,9 +195,6 @@ def test_signalloss_places_each_long_gap_on_the_setting_planned_then():
     assert starts.tolist() == [0, 20, 40, -1, 60]
     setpoint, into = signalloss.setpoints_at(np.array([0, 19, 44, 75]), starts)
     assert setpoint.tolist() == [0, 0, 2, 4] and into.tolist() == [0, 19, 4, 15]
-    assert signalloss.chunk_of("take-P-03.mkv") == 3
-    with pytest.raises(ValueError, match="not named"):
-        signalloss.chunk_of("take.mkv")
 
 
 def test_signalloss_counts_coincidences_across_takes_against_shifts():

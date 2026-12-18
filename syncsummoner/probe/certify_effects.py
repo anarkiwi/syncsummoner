@@ -17,6 +17,8 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 from scipy.stats import rankdata
 
+from syncsummoner import naming
+from syncsummoner.naming import slug
 from syncsummoner.progress import LOG, stage, track
 
 __all__ = [
@@ -165,9 +167,8 @@ def judge_effects(
 def archived_effects(profiles: str | Path, program: str, kind: str) -> list[dict] | None:
     """The settings effects ``program``'s archived profile holds for clip ``kind``; None when it has none."""
     from syncsummoner.probe.fit import load_profile  # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.store import slug  # pylint: disable=import-outside-toplevel
 
-    path = Path(profiles) / f"{slug(program)}.yaml"
+    path = naming.profile_path(profiles, slug(program))
     if not path.is_file():
         return None
     found = (load_profile(path).effects or {}).get(kind, {}).get("settings")
@@ -227,37 +228,33 @@ class Effects:
         )
 
 
+def _measured(space: Path, program: str) -> Path:
+    """Where a program's settings measured in a run's workspace are kept."""
+    return space / "measured" / f"{slug(program)}.json"
+
+
 def _done(path: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
 def _copy_profile(profiles: Path, into: Path, program: str) -> Path:
     """Copy ``program``'s archived profile, YAML and parquet, into ``into`` unless already there."""
-    from syncsummoner.probe.store import slug  # pylint: disable=import-outside-toplevel
-
     into.mkdir(parents=True, exist_ok=True)
-    for suffix in (".yaml", ".parquet"):
-        source = profiles / f"{slug(program)}{suffix}"
+    profile = naming.profile_path(profiles, slug(program))
+    for source in (profile, profile.with_suffix(".parquet")):
         if source.is_file() and not (into / source.name).is_file():
             shutil.copyfile(source, into / source.name)
-    return into / f"{slug(program)}.yaml"
+    return into / profile.name
 
 
 def _record(space: Path, program: str, stimulus: dict, settings: list[dict], profile: Path) -> dict:
     """Keep a program's measured settings, and write them into its profile copy as ``probe effects`` does."""
-    # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.effects import clip_kind, stimulus_record, summarise
-    from syncsummoner.probe.fit import load_profile, save_profile
-    from syncsummoner.probe.store import slug
+    from syncsummoner.probe.effects import entry_of, write_effects  # pylint: disable=import-outside-toplevel
 
-    kind, saturation = clip_kind(stimulus_record(space / "archive", stimulus))
-    entry = {"clip": stimulus["clip"], "saturation": saturation, "summary": summarise(settings)}
-    if profile.is_file():
-        found = load_profile(profile)
-        found.effects = {**(found.effects or {}), kind: {**entry, "settings": settings}}
-        save_profile(found, profile)
+    kind, entry = entry_of(space / "archive", stimulus, settings)
+    write_effects(profile, kind, entry, settings)
     said = {"program": program, "kind": kind, **entry, "settings": settings}
-    path = space / "measured" / f"{slug(program)}.json"
+    path = _measured(space, program)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(said, indent=1, default=float), encoding="utf-8")
     return said
@@ -278,8 +275,7 @@ def run_effects(
     """
     # pylint: disable=import-outside-toplevel
     from syncsummoner.probe.archive import FrameArchive
-    from syncsummoner.probe.locked import read_plan, rows_path
-    from syncsummoner.probe.store import slug
+    from syncsummoner.probe.locked import read_plan
     from syncsummoner.probe.sweep_cmds import take_path
 
     root = workspace(run, effects.work)
@@ -289,11 +285,11 @@ def run_effects(
     pending = []
     committed = set(FrameArchive(space / "archive").committed())
     for program in track(programs, desc=f"commit {Path(run).name}/{label}", unit="program"):
-        done = _done(space / "measured" / f"{slug(program)}.json")
+        done = _done(_measured(space, program))
         if done is not None:
             out[program] = done
             continue
-        plan = takes / f"sweep-{slug(program)}.json"
+        plan = naming.plan_path(takes, slug(program))
         if not plan.is_file():
             out[program] = f"no sweep plan {plan}"
             continue
@@ -301,7 +297,7 @@ def run_effects(
         missing = [
             str(t)
             for t in (take_path(takes, program, k) for k in range(len(chunks)))
-            if not rows_path(t).is_file()
+            if not naming.rows_path(t).is_file()
         ]
         if missing:
             out[program] = f"takes not collected: {missing}"
@@ -324,7 +320,7 @@ def run_effects(
         for program in pending:
             stimulus, measured = found[program]
             out[program] = _record(
-                space, program, stimulus, measured, space / "profiles" / f"{slug(program)}.yaml"
+                space, program, stimulus, measured, naming.profile_path(space / "profiles", slug(program))
             )
             LOG.info("%s (%s): %d settings measured", program, Path(run).name, len(measured))
     return out

@@ -156,8 +156,8 @@ def reopener(
 class _Card:
     """A shell that, on a dropped link, reopens and retries the operation that was in flight.
 
-    A write the device refuses part way (``ShellError``) is sent again after ``pause`` seconds: the card
-    refuses one now and then in a long run of puts and takes the same file again at once.
+    A write the device refuses part way (``ShellError``) is sent again after ``pause`` seconds, up to
+    ``attempts`` times in all.
     """
 
     def __init__(
