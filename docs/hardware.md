@@ -9,8 +9,8 @@ are in [rig.md](rig.md); the render workflow is in [workflow.md](workflow.md).
 | Part | Value |
 | --- | --- |
 | Videomancer serial | `E464B0605F113625` |
-| Firmware | `1.0.1` |
-| Programs installed | 56 |
+| Firmware | `1.0.2` |
+| Programs installed | official 1.0.15 and community 1.2.0; 234 support 1080p30 |
 | MIDI node | ALSA rawmidi, discovered per enumeration (`midiC4D0`, `C5D0` and `C6D0` all observed) |
 | Serial node | `/dev/ttyACM0`, group `dialout`; needs `pyvmancer[serial]` |
 | Capture card | AVerMedia Live Gamer Ultra 2.1, `/dev/video0`, uvcvideo; needs USB 3 |
@@ -72,6 +72,23 @@ by its archive (`chroma_exchanged`), the splice and the master. `probe doctor` r
 every take's order as `takes.chroma`, failing only when Passthru came back exchanged. A
 program with no dry control is judged on its Passthru anchor, which checks the chain but
 not the program.
+
+## 1.0.2 squeezes the HDMI input to studio swing
+
+Firmware 1.0.2 reads the full-range HDMI input as studio swing; the output path is
+unchanged. Fitted per plane over a certify battery's Passthru frames against the same
+program's 1.0.2-rc.9 archive (`tools/certifyfit.py`), 1.0.2 reads
+
+| Plane | Gain | Offset | Mean difference before, after the fit |
+| --- | --- | --- | --- |
+| Y | 0.861 | +15.7 | 2.43, 0.39 |
+| U | 0.877 | +15.7 | 0.73, 0.41 |
+| V | 0.876 | +15.8 | 0.72, 0.40 |
+
+which is 219/255 and 224/255 with an offset of 16: a full to studio conversion. The device's
+own `Colorbars`, which reads no input, comes back unchanged (gain 1.000). Every program that
+reads its input therefore changes its pictures, so 1.0.2 failed certification against the
+rc.9 archives (class E1) and every program was archived again under class E2.
 
 ## Parameters are additive
 
