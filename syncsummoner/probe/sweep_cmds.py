@@ -29,6 +29,21 @@ def _hold_cmd(args: argparse.Namespace) -> int:
     return 0 if all(r.bounded for r in found.values()) else 1
 
 
+def _validate_repetition(args: argparse.Namespace) -> None:
+    """Require paired colour modes and reserve chart phases for structured clips."""
+    if args.structured is not None or args.repeat_shot is not None:
+        if args.synthetic is None or not args.colour or args.one_texture:
+            raise ValueError(
+                "a repeating clip requires --synthetic and --colour bw or full without --one-texture"
+            )
+        if args.structured is not None and (not args.phase_frames or args.structured <= 0):
+            raise ValueError("give a positive --structured guard and --phase-frames duration")
+    elif args.periods is not None:
+        raise ValueError("--periods requires --structured or --repeat-shot")
+    if args.phase_frames is not None and args.structured is None:
+        raise ValueError("--phase-frames requires --structured")
+
+
 def _timecode_cmd(args: argparse.Namespace) -> int:
     """Timecode footage, or a synthetic stimulus, for sweep sessions, its lead-in and lead-out each holding
     the longest load a device wait allows (the stall guard), so no load the rig lets through outgrows it."""
@@ -45,15 +60,7 @@ def _timecode_cmd(args: argparse.Namespace) -> int:
     load_s = stall_guard(args.stall)
     lead, tail = session_frames(LeadIn(), config.fps, dry=False, load_s=load_s)
     source = args.source
-    if args.structured is not None:
-        if args.synthetic is None or not args.colour or args.one_texture:
-            raise ValueError(
-                "--structured requires --synthetic and --colour bw or full without --one-texture"
-            )
-        if not args.phase_frames or args.structured <= 0:
-            raise ValueError("give a positive --structured guard and --phase-frames duration")
-    elif args.phase_frames is not None or args.periods is not None:
-        raise ValueError("--phase-frames and --periods require --structured")
+    _validate_repetition(args)
     seconds = args.seconds
     if args.synthetic is not None:
         shot = {} if args.shot_frames is None else {"shot_frames": args.shot_frames}
@@ -62,7 +69,14 @@ def _timecode_cmd(args: argparse.Namespace) -> int:
         texture = {"coverage": held()} if held else {}
         if args.structured:
             shot.update(structured=args.structured, phase=args.phase_frames)
-        source = Stimulus(seed=args.synthetic, width=config.width, height=config.height, **shot, **texture)
+        source = Stimulus(
+            seed=args.synthetic,
+            width=config.width,
+            height=config.height,
+            repeat_shot=args.repeat_shot,
+            **shot,
+            **texture,
+        )
         if source.structured:
             from syncsummoner.probe.regions import check_phases, guard_frames
 
@@ -92,7 +106,7 @@ def _sweep_plan_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.program.gates import Gating, cover, representatives
 
     if stimulus_record(args.source).get("family"):
-        raise ValueError("use sweep regions for a structured stimulus")
+        raise ValueError("use sweep regions for a repeated stimulus")
     held = held_record(args.hold, args.program)
     frames = clip_layout(args.source).frames
     m = model(args.program)
@@ -139,12 +153,19 @@ def _pair_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.probe.effects import clip_kind
 
     records = [stimulus_record(path) for path in args.clips]
-    if any(r.get("family") != "structured-v1" for r in records):
-        raise ValueError("both clips need structured stimulus records")
+    if records[0].get("family") not in ("structured-v1", "fixed-v1") or records[0]["family"] != records[
+        1
+    ].get("family"):
+        raise ValueError("both clips need the same repeated stimulus family")
     kinds = [clip_kind(r)[0] for r in records]
     specs = [{k: v for k, v in r["stimulus"].items() if k != "coverage"} for r in records]
     a, b = (clip_layout(path) for path in args.clips)
-    if len(set(kinds)) != 2 or a != b or specs[0] != specs[1] or records[0]["phases"] != records[1]["phases"]:
+    if (
+        len(set(kinds)) != 2
+        or a != b
+        or specs[0] != specs[1]
+        or records[0].get("phases") != records[1].get("phases")
+    ):
         raise ValueError("expected matching bw and colour clips with identical timing, seed and motion")
     spec = decoded.Spec(strip_px=args.strip_px)
     clips = [decoded.features(path, spec, workers=args.workers) for path in args.clips]
@@ -155,7 +176,7 @@ def _pair_cmd(args: argparse.Namespace) -> int:
         raise ValueError("frame timestamps or timecode strips disagree")
     period = specs[0]["shot_frames"]
     if not a.frames or a.frames % period:
-        raise ValueError("expected complete structured periods")
+        raise ValueError("expected complete periods")
     body = slice(a.lead, a.lead + a.frames)
     samples = [c.luma[body] for c in clips]
     colour = [np.any(c.small[body, 1:] != 128) for c in clips]
@@ -167,7 +188,7 @@ def _pair_cmd(args: argparse.Namespace) -> int:
         error[span] = np.abs(samples[0][span].astype(np.int16) - samples[1][span]).mean(axis=(1, 2))
     per_phase = {
         name: float(error.reshape(-1, period)[:, start:end].mean())
-        for name, (start, end) in records[0]["phases"].items()
+        for name, (start, end) in records[0].get("phases", {"shot": (0, period)}).items()
     }
     print(
         json.dumps(
@@ -222,11 +243,10 @@ def _region_source(args: argparse.Namespace, config: Any, settle: int) -> tuple:
         ti = clip_ti(clip.luma, layout.lead, layout.tail)
     edges = bar_edges(args.source, args.audio, shot, config.fps)
     guard = guard_frames(settle)
-    structured = record_key.get("family") == "structured-v1"
-    if structured:
+    if record_key.get("family") == "structured-v1":
         check_phases(record_key, guard)
         guard = record_key["phases"]["settle"][1]
-    return layout.frames, shot, ti, edges, guard, record_key if structured else {}
+    return layout.frames, shot, ti, edges, guard, record_key if record_key.get("family") else {}
 
 
 def _sweep_regions_cmd(args: argparse.Namespace) -> int:
@@ -346,7 +366,7 @@ def _structured(said: dict) -> dict:
 
     key = stimulus_record(said["source"])
     planned = (said.get("regions") or {}).get("structured", {})
-    if planned != (key if key.get("family") == "structured-v1" else {}):
+    if planned != (key if key.get("family") else {}):
         raise SweepError("structured stimulus changed or missing from plan; run sweep regions again")
     return planned
 
@@ -473,7 +493,14 @@ def collect_plan(
     if key := _structured(said):
         from syncsummoner.probe.regions import check_phases, guard_frames
 
-        check_phases(key, guard_frames(picked.settle))
+        required = guard_frames(picked.settle)
+        if key["family"] == "fixed-v1":
+            if required > said["regions"]["guard_frames"]:
+                from syncsummoner.probe.locked import SweepError
+
+                raise SweepError(f"fixed shot needs a guard of at least {required} frames")
+        else:
+            check_phases(key, required)
     return collect(take, picked, clip=said["source"], config=config, workers=workers, settle=settle)
 
 
@@ -627,14 +654,16 @@ def _add_timecode(probe_sub: Any) -> Any:
     stamp.add_argument(
         "--synthetic", type=int, metavar="SEED", help="a synthetic moving stimulus from this seed"
     )
-    stamp.add_argument(
+    mode = stamp.add_mutually_exclusive_group()
+    mode.add_argument("--repeat-shot", type=int, help="repeat the selected zero-based synthetic shot")
+    mode.add_argument(
         "--structured",
         type=int,
         metavar="GUARD",
         help="repeat a structured chart with GUARD frames for writes and settling",
     )
     stamp.add_argument("--phase-frames", type=int, help="duration of each still and post-cut interval")
-    stamp.add_argument("--periods", type=int, help="number of complete structured shots")
+    stamp.add_argument("--periods", type=int, help="number of complete repeated shots")
     stamp.add_argument("--seconds", type=float, help="the clip's length; a stimulus needs one")
     stamp.add_argument(
         "--shot-frames", type=int, help="a stimulus's shot length; each sweep setting spans whole shots"
@@ -649,7 +678,7 @@ def _add_timecode(probe_sub: Any) -> Any:
     )
     stamp.add_argument("--out", required=True, help="the timecoded clip to write")
     stamp.set_defaults(func=_timecode_cmd)
-    pair = probe_sub.add_parser("pair", help="verify paired structured clips and compare decoded luma")
+    pair = probe_sub.add_parser("pair", help="verify paired repeating clips and compare decoded luma")
     pair.add_argument("clips", nargs=2)
     pair.add_argument("--strip-px", type=int, default=8)
     pair.add_argument("--workers", type=int)

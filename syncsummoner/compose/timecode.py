@@ -187,10 +187,10 @@ def _encode_timecoded(
         total = int(round((seconds or 0.0) * config.fps))
         if total <= 0:
             raise ValueError("a stimulus has no length of its own: give seconds")
-        if source.structured:
+        if source.structured or source.repeat_shot is not None:
             if total % source.shot_frames:
-                raise ValueError("structured clip requires whole shots, use --periods")
-            moving = replace(source, structured=0, phase=0)
+                raise ValueError("repeating clip requires whole shots, use --periods")
+            moving = replace(source, structured=0, phase=0, repeat_shot=None)
             frames = chain(moving.frames(-lead, lead), source.frames(0, total), moving.frames(total, tail))
         else:
             frames = source.frames(-lead, lead + total + tail)
