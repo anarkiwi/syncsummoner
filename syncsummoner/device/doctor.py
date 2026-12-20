@@ -25,9 +25,11 @@ from pyvmancer.latency import DEFAULT_RATES, measure_latency
 
 from syncsummoner.probe.chroma import AS_PLAYED, TO_YUV, order_of, to_yuv
 from syncsummoner.probe.patterns import generate, read_state_index, state_index_capacity, with_state_index
+from syncsummoner.program.content import ContentError, resolve
 from syncsummoner.progress import LOG, stage
 
 from .capture import structured
+from .declared import default_library
 from .host import DEFAULT_HOST, HostCommandError, Runner, ssh_runner
 from .link import DEFAULT_BLANK, DEFAULT_PLAYER_PID, UNBLANK, Link
 from .playout import LoopPlayer
@@ -59,7 +61,7 @@ BAR_NAMES = {
 SMPTE_BARS = 7
 #: Rows of the loop still below the bars that carry :func:`chroma_field`, as fractions of its height.
 FIELD_ROWS = (0.55, 0.95)
-#: Size the field is compared at, area-averaged so the 565 dither and 4:2:2 sampling average out.
+#: Field comparison size for averaging out RGB565 dithering and chroma subsampling.
 FIELD_SIZE = (96, 24)
 KMS_CRTC = re.compile(r"Crtc \d+ \(\d+\) (\d+)x(\d+)@([\d.]+)")
 V4L2_FORMAT = re.compile(r"(?:Compressed|Raw)\s*:\s*(\S+)\s*:.* : ([\dx ]+)$")
@@ -165,6 +167,28 @@ def last_frame(path: str | Path, width: int, height: int, *, ffmpeg: str = "ffmp
     if len(data) < size:
         return None
     return np.frombuffer(data[:size], np.uint8).reshape(height, width, 3).astype(np.float32) / 255.0
+
+
+def program_identity(transport: Any, timing: str) -> Finding:
+    """Read the active program before any loop test and identify its local package when possible."""
+    try:
+        payload = transport.program_payload()
+    except (VmancerError, OSError) as err:
+        return Finding("program.identity", False, str(err), "check program info on the serial shell")
+    name, identifier = payload.get("name"), payload.get("id")
+    if not name:
+        return Finding("program.identity", False, "missing program name", "check the loaded program")
+    detail = f"{name}, id {identifier}"
+    if payload.get("version"):
+        detail += f", device version {payload['version']}"
+    if identifier is not None and timing:
+        try:
+            match = resolve(default_library(), name, timing=timing, program_id=str(identifier))
+            version = match.program.package.config.version_text
+            detail += f", local version {version}, local content {match.digest}"
+        except (ContentError, OSError, ValueError) as err:
+            detail += f", local content unresolved ({err})"
+    return Finding("program.identity", True, detail)
 
 
 def latency_param(info: Any) -> int:
@@ -366,6 +390,7 @@ class Doctor:
         timing, selected = status.output_timing, status.input_source
         device = transport.device
         return diagnose(device.shell, device.midi if device.has_midi else None, route=self.route) + [
+            program_identity(transport, timing),
             _check(
                 "device.format",
                 str(timing).lower() == self.fmt.name.lower(),
