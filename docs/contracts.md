@@ -73,7 +73,7 @@ class StabilityClass(enum.Enum):
 
 winding_number(series, *, fps) -> float | None
 
-information_content(series, *, rng, order=3, n_bins=16) -> np.ndarray   # (T,) float32, -log2 P
+information_content(series, *, rng, order=3, n_bins=16, edges=None) -> np.ndarray   # (T,) float32, -log2 P
 entropy_rate(series, *, rng, order=3, n_bins=16) -> float
 class SurprisalModel:
     def __init__(self, *, order=3, n_bins=16, rng): ...

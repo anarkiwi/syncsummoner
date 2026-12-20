@@ -83,6 +83,11 @@ class Layout:
         )
 
 
+def digest_of(data: bytes) -> int:
+    """The capture digest shared by the recorder and stored-frame reader."""
+    return int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")
+
+
 def ivf_frame(data: bytes, pts: int) -> bytes:
     """The header framing one IVF frame of ``data`` at ``pts``."""
     return IVF_FRAME.pack(len(data), pts)
@@ -227,7 +232,7 @@ def record(
                 for done in set(live) - set(targets):
                     done.close()
                 live = targets
-                digest = int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")
+                digest = digest_of(data)
                 for out in live:
                     out.write(data, row, digest, layout, rate)
             except BaseException as err:  # pylint: disable=broad-exception-caught
@@ -235,7 +240,8 @@ def record(
 
     writer = threading.Thread(target=drain, name="v4l2rec-writer", daemon=True)
     writer.start()
-    kept = 0
+    kept = flagged = discontinuities = 0
+    previous = None
     try:
         for frame in islice(frames, limit):
             if stop() or failed:
@@ -243,6 +249,9 @@ def record(
             buff, data = frame.buff, bytes(frame.data)
             t_ns = int(buff.timestamp.secs) * 1_000_000_000 + int(buff.timestamp.usecs) * 1000
             row = (buff.sequence, t_ns, buff.bytesused, buff.flags)
+            flagged += bool(buff.flags & FLAG_ERROR)
+            discontinuities += previous is not None and buff.sequence != (previous + 1) % (1 << 32)
+            previous = buff.sequence
             pending.put((data, row, outputs.at(t_ns)))
             kept += 1
     finally:
@@ -250,6 +259,11 @@ def record(
         writer.join()
     if failed:
         raise failed[0]
+    if flagged or discontinuities:
+        print(
+            f"capture: {flagged} error buffers, {discontinuities} sequence breaks in {kept} frames",
+            file=sys.stderr,
+        )
     return kept
 
 
@@ -295,6 +309,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     args.out_args = [a for a in args.out_args if a != "--"]
     return args
+
+
+def mjpeg_frames(stream: Iterable[Any]) -> Iterable[Any]:
+    """Drop an initial partial JPEG. A missing start marker inside a take breaks attribution."""
+    for index, frame in enumerate(stream):
+        if not frame.data.startswith(b"\xff\xd8"):
+            if index:
+                raise ValueError(f"capture {frame.buff.sequence}: missing JPEG start marker")
+            print(f"discarding partial startup capture {frame.buff.sequence}", file=sys.stderr)
+            continue
+        yield frame
 
 
 def configure(cam: Any, capture: Any, args: argparse.Namespace) -> float:
@@ -364,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a ca
         try:
             with VideoCapture(cam, size=BUFFERS) as stream:
                 kept = record(
-                    stream,
+                    mjpeg_frames(stream) if args.input_format == "mjpeg" else stream,
                     None,
                     None,
                     stop=done.is_set,

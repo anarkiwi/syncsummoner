@@ -318,15 +318,14 @@ def search(
     edges = bar_edges(audio.downbeats, duration)
     level = drive(features, edges, curve.follow)
     target = curve.low + (curve.high - curve.low) * level
-    runs = np.split(
-        np.arange(level.size), changes(level, float(curve.bars or audio.phrase_bars), curve.quicken)[1:]
-    )
+    starts = changes(level, float(curve.bars or audio.phrase_bars), curve.quicken)
+    runs = np.split(np.arange(level.size), starts[1:])
     for axis, values in axes.items():
         if values.shape != target.shape or not np.all((values >= 0) & (values <= 1)):
             raise ValueError(f"{axis} needs one quantile in [0, 1] per bar")
     goals = np.column_stack([target, *axes.values()])
     selections, errors = zip(*(p.match(goals) for p in found))
-    costs = np.array([[error[run].sum() for error in errors] for run in runs])
+    costs = np.add.reduceat(np.asarray(errors), starts, axis=1).T
     chosen = assign(costs, curve.passes)
     layers: dict[str, list[GestureInstance]] = {}
     cuts, left, held, shown = [], {}, {}, np.zeros(level.size)

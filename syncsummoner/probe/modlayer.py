@@ -223,8 +223,14 @@ def load(path: str | Path) -> dict[str, tuple[Design, np.ndarray]]:
 
 def started(polls: np.ndarray) -> Iterator[tuple[int, np.ndarray]]:
     """Each setting's polls from MIDI Start on, dropping those still showing the run before's phase."""
-    for k in np.unique(polls["setting"]):
-        mine = polls[polls["setting"] == k]
+    keys = polls["setting"]
+    if not keys.size:
+        return
+    if np.any(keys[1:] < keys[:-1]):
+        polls = polls[np.argsort(keys, kind="stable")]
+        keys = polls["setting"]
+    for mine in np.split(polls, np.flatnonzero(keys[1:] != keys[:-1]) + 1):
+        k = mine["setting"][0]
         fell = np.flatnonzero(np.diff(mine["phase"]) < 0)
         yield int(k), mine[fell[-1] + 1 :] if fell.size else mine
 
@@ -236,10 +242,8 @@ def beats(polls: np.ndarray) -> np.ndarray:
 
 def tracking(polls: np.ndarray) -> np.ndarray:
     """Device beats less the beats the host had sent, at every poll once the clock has sent a beat."""
-    gaps = [beats(p) - p["ticks"] / PPQN for _, p in started(polls)]
-    out = np.concatenate(gaps) if gaps else np.zeros(0)
-    ticks = np.concatenate([p["ticks"] for _, p in started(polls)]) if gaps else np.zeros(0)
-    return out[ticks >= PPQN]
+    gaps = [(beats(p) - p["ticks"] / PPQN)[p["ticks"] >= PPQN] for _, p in started(polls)]
+    return np.concatenate(gaps) if gaps else np.zeros(0)
 
 
 def rate(b: np.ndarray, o: np.ndarray, fields_per_beat: float) -> float:
@@ -248,6 +252,14 @@ def rate(b: np.ndarray, o: np.ndarray, fields_per_beat: float) -> float:
     span = float(b[-1] - b[0]) if b.size > 1 else 0.0
     if span <= 0 or np.ptp(o) == 0:
         return float("nan")
+    # Equal multiplicity at every phase leaves the periodogram peaks unchanged.
+    starts = np.r_[0, np.flatnonzero(b[1:] != b[:-1]) + 1]
+    if (
+        starts.size < b.size
+        and np.all(np.diff(np.r_[starts, b.size]) == starts[1])
+        and np.all(o.reshape(starts.size, -1) == o[starts, None])
+    ):
+        b, o = b[starts], o[starts]
     freqs = np.geomspace(CYCLES / span, fields_per_beat / 2, 4096)
     power = lombscargle(b, o - o.mean(), 2 * np.pi * freqs)
     peak = int(np.argmax(power))
@@ -297,9 +309,10 @@ class Rates:
         runs: dict[tuple[int, int], list[tuple[np.ndarray, np.ndarray, float]]] = {}
         for k, mine in started(polls):
             per_beat = _fields_per_beat(mine, float(design.bpm[k]))
+            phase = beats(mine)
             for i in range(PARAM_COUNT):
                 key = (int(design.operator[k, i]), int(design.time[k, i]))
-                runs.setdefault(key, []).append((beats(mine), mine["o"][:, i].astype(float), per_beat))
+                runs.setdefault(key, []).append((phase, mine["o"][:, i].astype(float), per_beat))
         knobs: dict[int, list[int]] = {op: [] for op in TEMPO_OPERATORS}
         rates: dict[int, list[float]] = {op: [] for op in TEMPO_OPERATORS}
         for (op, t), seen in sorted(runs.items()):

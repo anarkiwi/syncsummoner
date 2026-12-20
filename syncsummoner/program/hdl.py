@@ -616,8 +616,17 @@ def shadow_registers(
         for name, p in module["ports"].items()
         if p["direction"] == "input"
     ]
+    outputs = {
+        bit
+        for cell in module["cells"].values()
+        if cell["type"].startswith(("$dff", "$adff", "$sdff", "$aldff"))
+        for bit in cell["connections"].get("Q", ())
+        if isinstance(bit, int)
+    }
     regs = [
-        n for n, net in module["netnames"].items() if not net.get("hide_name") and _driven_by_ff(module, net)
+        n
+        for n, net in module["netnames"].items()
+        if not net.get("hide_name") and not outputs.isdisjoint(net["bits"])
     ]
     pats = np.random.default_rng(seed).integers(0, 1 << REGISTER_BITS, size=(trials, LATCHED_REGISTERS))
     (work / "pats.hex").write_text("\n".join(f"{v:03x}" for v in pats.ravel()))
@@ -695,15 +704,6 @@ def _ff_fanin(module: dict) -> dict[int, set[int]]:
                 stack.extend(driver.get(b, ()))
         out[q] = hit
     return out
-
-
-def _driven_by_ff(module: dict, net: dict) -> bool:
-    bits = set(b for b in net["bits"] if isinstance(b, int))
-    return bool(bits) and any(
-        c["type"].startswith(("$dff", "$adff", "$sdff", "$dffe", "$adffe", "$sdffe", "$sdffce", "$aldff"))
-        and bits & set(c["connections"].get("Q", []))
-        for c in module["cells"].values()
-    )
 
 
 def decompile(tools: Tools, bitstream: bytes, pcf: Path, package: str, work: Path) -> tuple[Netlist, dict]:

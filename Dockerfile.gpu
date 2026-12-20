@@ -47,6 +47,12 @@ print('\n'.join(p['dependencies'] + p['optional-dependencies']['audio']))" > /tm
     && DD_FETCH=1 DD_CUDD=1 /venv/bin/pip install --no-cache-dir --no-binary dd --no-build-isolation "dd==${DD}" \
     && /venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt "pyvmancer[all]>=0.6.5"
 
+# Optional kernels for judge --temporal cuda.
+ARG TEMPORAL_CUDA=0
+RUN if [ "$TEMPORAL_CUDA" = 1 ]; then \
+        python3 -c "import tomllib; print(*tomllib.load(open('pyproject.toml','rb'))['project']['optional-dependencies']['gpu'])" \
+        | xargs /venv/bin/pip install --no-cache-dir; fi
+
 FROM deps AS runtime
 COPY . .
 RUN /venv/bin/pip install --no-deps -e .

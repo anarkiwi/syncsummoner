@@ -14,6 +14,19 @@ import numpy as np
 from scipy.special import ndtri_exp  # pylint: disable=no-name-in-module
 from scipy.stats import chi2
 
+from syncsummoner.aesthetics.temporal import frame_change
+
+__all__ = [
+    "Regime",
+    "frame_change",
+    "matched_change",
+    "matched_scores",
+    "tail_p",
+    "fisher_z",
+    "fisher_z_log",
+    "effective",
+]
+
 
 @dataclass(frozen=True)
 class Regime:
@@ -30,14 +43,6 @@ class Regime:
         return self.code[frames] & ~self.own.get(param, 0)
 
 
-def frame_change(stack: np.ndarray, span: int = 1) -> np.ndarray:
-    """Mean absolute difference of every frame from the one ``span`` before, all planes; NaN before that."""
-    flat = np.asarray(stack, dtype=np.float32).reshape(len(stack), -1)
-    out = np.full(len(flat), np.nan)
-    out[span:] = np.abs(flat[span:] - flat[:-span]).mean(axis=1)
-    return out
-
-
 def matched_change(
     d_out: np.ndarray, d_src: np.ndarray, frames: np.ndarray, controls: np.ndarray, quantum: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -50,16 +55,24 @@ def matched_change(
     order = np.argsort(d_src[controls], kind="stable")
     ranked, values = controls[order], d_src[controls][order]
     residual, spread = np.full(frames.size, np.nan), np.full(frames.size, np.nan)
-    for i, frame in enumerate(frames):
-        at = int(np.searchsorted(values, d_src[frame]))
-        lo, hi = max(0, at - k - 1), min(values.size, at + k + 1)
-        window = ranked[lo:hi]
-        window = window[window != frame]
-        near = window[np.argsort(np.abs(d_src[window] - d_src[frame]), kind="stable")[:k]]
+    if not controls.size:
+        return residual, spread
+    offsets = np.arange(-k - 1, k + 1)
+    for start in range(0, frames.size, 1024):
+        block = slice(start, start + 1024)
+        query = frames[block, None]
+        loc = np.searchsorted(values, d_src[query]) + offsets
+        window = ranked[loc.clip(0, ranked.size - 1)]
+        distance = np.abs(d_src[window] - d_src[query]).astype(float)
+        distance[(loc < 0) | (loc >= ranked.size) | (window == query)] = np.inf
+        order = np.argsort(distance, axis=1, kind="stable")[:, :k]
+        near = np.take_along_axis(window, order, axis=1)
         ref = d_out[near]
-        centre = float(np.median(ref))
-        residual[i] = d_out[frame] - centre
-        spread[i] = max(1.4826 * float(np.median(np.abs(ref - centre))), quantum)
+        centre = np.median(ref, axis=1)
+        residual[block] = d_out[query[:, 0]] - centre
+        spread[block] = np.maximum(1.4826 * np.median(np.abs(ref - centre[:, None]), axis=1), quantum)
+    if controls.size == 1:
+        residual[frames == controls[0]] = spread[frames == controls[0]] = np.nan
     return residual, spread
 
 

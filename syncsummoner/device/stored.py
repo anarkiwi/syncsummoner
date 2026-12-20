@@ -7,7 +7,6 @@ sees the stream a take storing every capture would give it.
 
 from __future__ import annotations
 
-import hashlib
 import math
 import os
 import subprocess
@@ -21,7 +20,7 @@ from typing import Iterator
 
 import numpy as np
 
-from .v4l2rec import Layout, ivf_frame, read_sidecar, sidecar
+from .v4l2rec import Layout, digest_of, ivf_frame, read_sidecar, sidecar
 
 #: Suffix of an ffconcat listing, the concat demuxer's input of several parts.
 LISTING_SUFFIX = ".ffconcat"
@@ -29,11 +28,6 @@ LISTING_SUFFIX = ".ffconcat"
 
 class StoredError(RuntimeError):
     """A deduplicated take's file and sidecar disagree."""
-
-
-def digest_of(data: bytes) -> int:
-    """The digest the recorder keeps of a capture's bytes."""
-    return int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")
 
 
 def micros(seconds: float | Fraction) -> int:

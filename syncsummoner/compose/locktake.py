@@ -38,7 +38,7 @@ class LeadInTimeError(RuntimeError):
 
 @dataclass(frozen=True)
 class LeadIn:
-    """How the lead-in is spent, in seconds: the start state's settle before the first write, the wet
+    """Lead-in timing covers settling before the first write, the wet
     stretch before clip frame 0, the poll interval, and the start state's writes with the offset's bounding.
     """
 
@@ -386,8 +386,8 @@ def take_evidence(
     if echo is not None:
         got = own_received(whole)
     count = found.picked.size
-    out = images[found.picked].astype(np.float32)
-    src = source.small[found.source_offset : found.source_offset + count].astype(np.float32)
+    out = images[found.picked]
+    src = source.small[found.source_offset : found.source_offset + count]
     luma_range = np.ptp(out[:, 0].reshape(count, -1), axis=1)
     rows = landed_rows.rows
     sent = (rows["sent"] >= 0) & (rows["landed"] != ev.CALIBRATION) & (rows["last"] != ev.UNBOUNDED)

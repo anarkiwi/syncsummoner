@@ -282,6 +282,8 @@ def test_probe_archive_fails_fast_with_no_ffmpeg_and_never_touches_the_rig(monke
 
 
 def test_compose_passes_the_curve_through(monkeypatch, tmp_path):
+    goals = tmp_path / "targets.json"
+    goals.write_text('{"structure":[0.25]}', encoding="utf-8")
     seen = {}
 
     def fake_search(profiles, features, **kwargs):
@@ -306,6 +308,8 @@ def test_compose_passes_the_curve_through(monkeypatch, tmp_path):
             "0.9",
             "--intensity",
             "0.2,0.7",
+            "--targets",
+            str(goals),
             "--change-bars",
             "2",
             "--quicken",
@@ -320,6 +324,7 @@ def test_compose_passes_the_curve_through(monkeypatch, tmp_path):
     )
     want = {"follow": 0.9, "low": 0.2, "high": 0.7, "bars": 2.0, "quicken": -0.5, "passes": 3, "kind": "bw"}
     assert dataclasses.asdict(seen["curve"]) == want
+    assert seen["targets"] == {"structure": [0.25]}
 
 
 @pytest.mark.parametrize(
@@ -759,7 +764,8 @@ def _judge_stub(monkeypatch, seen):
 
     monkeypatch.setattr(decoded, "features", lambda path, spec, **kw: seen.append(("clip", str(path), kw)))
 
-    def judge_take(take, *, clip, config, program, score, predict, workers):
+    def judge_take(take, *, clip, config, program, score, predict, workers, temporal):
+        assert temporal is None
         seen.append(
             ("judge", Path(take).name, clip, config.strip_px, program, score is not None, predict, workers)
         )

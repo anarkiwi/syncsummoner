@@ -331,3 +331,19 @@ def test_pipe_flush_error_is_reported_even_when_encoder_exits_successfully(capsy
     output = vr.Output(None, None, close=fail)
     assert vr.finish(vr.Outputs(output), [SimpleNamespace(wait=lambda: 0)]) != 0
     assert "flush failed" in capsys.readouterr().err
+
+
+def test_capture_reports_driver_errors_and_gaps_without_discarding_frames(capsys):
+    frames = [capture(i, 1, i, b"x", flags) for i, flags in [(1, 0), (3, vr.FLAG_ERROR), (4, 0)]]
+    assert vr.record(frames, io.BytesIO(), io.BytesIO(), stop=lambda: False) == 3
+    assert "1 error buffers, 1 sequence breaks" in capsys.readouterr().err
+
+
+def test_partial_mjpeg_is_only_skippable_before_the_recording(capsys):
+    partial = capture(1, 0, 0, b"tail")
+    ok = capture(2, 0, 1, b"\xff\xd8jpeg")
+    frames = iter(vr.mjpeg_frames([partial, ok, partial]))
+    assert next(frames) is ok
+    assert "discarding partial startup capture 1" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="missing JPEG"):
+        next(frames)
