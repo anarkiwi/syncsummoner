@@ -288,3 +288,46 @@ def test_a_roll_line_on_stdin_reaches_the_outputs_and_a_q_inside_a_path_stops_no
     flag, rolls = threading.Event(), []
     vr.watch_stdin(io.BytesIO(b"roll 5 9 /q/take.mkv\nbogus\nq"), flag, lambda *a: rolls.append(a))
     assert rolls == [(5, 9, "/q/take.mkv")] and flag.is_set()
+
+
+def test_limit_needs_no_extra_capture():
+    def frames():
+        yield capture(0, 0, 0, b"x")
+        pytest.fail("dequeued after limit")
+
+    assert vr.record(frames(), io.BytesIO(), io.BytesIO(), stop=lambda: False, limit=1) == 1
+
+
+@pytest.mark.parametrize(("mode", "fourcc"), [("mjpeg", b"MJPG"), ("yuyv422", b"YUYV")])
+def test_capture_layout_and_rate(mode, fourcc):
+    args = vr.parse_args(["--input-format", mode, "out.mkv"])
+    fmt = SimpleNamespace(width=1920, height=1080, pixel_format=int.from_bytes(fourcc, "little"))
+    cam = SimpleNamespace(
+        set_format=lambda *_: None,
+        set_fps=lambda *_: None,
+        get_format=lambda _: fmt,
+        get_fps=lambda _: Fraction(60000, 1001),
+    )
+    assert vr.configure(cam, 1, args) == 60000 / 1001
+    cam.get_fps = lambda _: 0
+    with pytest.raises(ValueError, match="invalid capture rate"):
+        vr.configure(cam, 1, args)
+    fmt.width = 1280
+    with pytest.raises(ValueError, match="negotiated"):
+        vr.configure(cam, 1, args)
+
+
+def test_signalled_encoder_fails_the_run_and_every_encoder_is_reaped():
+    results = [-9, 0]
+    encoder = SimpleNamespace(wait=lambda: results.pop(0))
+    assert vr.finish(vr.Outputs(vr.Output(None, None)), [encoder, encoder]) != 0
+    assert not results
+
+
+def test_pipe_flush_error_is_reported_even_when_encoder_exits_successfully(capsys):
+    def fail():
+        raise BrokenPipeError("flush failed")
+
+    output = vr.Output(None, None, close=fail)
+    assert vr.finish(vr.Outputs(output), [SimpleNamespace(wait=lambda: 0)]) != 0
+    assert "flush failed" in capsys.readouterr().err
