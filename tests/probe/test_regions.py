@@ -351,3 +351,30 @@ def test_regions_refuses_a_plan_with_no_settings(tmp_path, monkeypatch, capsys):
     joint = argv.index("--joint")
     assert cli.main(argv[:joint] + argv[joint + 2 :]) != 0
     assert "no settings to plan" in capsys.readouterr().err
+
+
+def test_structured_sweep_reserves_one_shot_per_setting_and_checks_the_guard(tmp_path, monkeypatch):
+    from syncsummoner.compose.stimulus import Stimulus
+
+    clip = tmp_path / "c.mkv"
+    key = Path(f"{clip}.stimulus.json")
+    argv = [str(clip) if a == "c.mkv" else a for a in _regions_argv(tmp_path, monkeypatch)]
+    argv = [a for a in argv if a not in ("--budget-s", "900")] + ["--settings", "9"]
+    for shot, settle, message in [(45, 13, "settle"), (23, 14, "motion")]:
+        spec = Stimulus(4, 320, 180, shot_frames=shot, structured=settle, phase=2).key()
+        key.write_text(json.dumps(spec), encoding="utf-8")
+        with pytest.raises(L.SweepError, match=message):
+            R.check_phases(spec, 14)
+    record = Stimulus(4, 320, 180, shot_frames=45, structured=16, phase=3).key()
+    key.write_text(json.dumps(record), encoding="utf-8")
+    assert cli.main(argv) == 0
+    (chunk,), said = L.read_plan(tmp_path / "sweep-p.json")
+    assert chunk.frames == 9 * 45 and chunk.hold == 45 - 16
+    assert [chunk.plan["target"][chunk.owner == k].min() for k in range(9)] == list(range(0, 9 * 45, 45))
+    assert said["regions"]["structured"] == json.loads(key.read_text(encoding="utf-8"))
+    record["phases"]["forward"][0] += 1
+    with pytest.raises(L.SweepError, match="phases"):
+        R.check_phases(record, 14)
+    key.unlink()
+    with pytest.raises(L.SweepError, match="structured"):
+        sweep_cmds.capture_plan(tmp_path / "sweep-p.json", None)
