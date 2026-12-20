@@ -664,6 +664,15 @@ def test_doctor_distinguishes_live_and_local_program_versions(rig, monkeypatch):
         )
 
     monkeypatch.setattr(dr, "resolve", resolve)
+    monkeypatch.setattr(dr, "bitstream_digest", lambda _pkg, timing: timing + "-bits")
+    monkeypatch.setattr(dr, "declaration_digest", lambda cfg: cfg.version_text + "-decl")
+    assert dr.local_identity("Colorbars", "org.test.colorbars", "1080p30") == {
+        "local_content": "a7f3",
+        "local_version": "1.5",
+        "local_bitstream": "1080p30-bits",
+        "local_declaration": "1.5-decl",
+    }
+    assert "local_error" in dr.local_identity("Colorbars", None, "1080p30")
     found = by_check(rig(shell=shell).checks())
     assert found["firmware.version"].detail == "1.0.1"
     assert found["program.identity"].detail == (

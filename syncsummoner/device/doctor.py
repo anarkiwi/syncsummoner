@@ -25,7 +25,7 @@ from pyvmancer.latency import DEFAULT_RATES, measure_latency
 
 from syncsummoner.probe.chroma import AS_PLAYED, TO_YUV, order_of, to_yuv
 from syncsummoner.probe.patterns import generate, read_state_index, state_index_capacity, with_state_index
-from syncsummoner.program.content import ContentError, resolve
+from syncsummoner.program.content import ContentError, bitstream_digest, declaration_digest, resolve
 from syncsummoner.progress import LOG, stage
 
 from .capture import structured
@@ -169,6 +169,23 @@ def last_frame(path: str | Path, width: int, height: int, *, ffmpeg: str = "ffmp
     return np.frombuffer(data[:size], np.uint8).reshape(height, width, 3).astype(np.float32) / 255.0
 
 
+def local_identity(name: str, identifier: str | None, timing: str) -> dict[str, str]:
+    """Resolve local reference digests for the device's reported program and timing."""
+    if not name or not identifier or not timing:
+        return {"local_error": "missing program name, id or timing"}
+    try:
+        match = resolve(default_library(), name, timing=timing, program_id=identifier)
+        package = match.program.package
+        return {
+            "local_content": match.digest,
+            "local_version": package.config.version_text,
+            "local_bitstream": bitstream_digest(package, timing),
+            "local_declaration": declaration_digest(package.config),
+        }
+    except (ContentError, OSError, ValueError) as err:
+        return {"local_error": str(err)}
+
+
 def program_identity(transport: Any, timing: str) -> Finding:
     """Read the active program before any loop test and identify its local package when possible."""
     try:
@@ -181,13 +198,11 @@ def program_identity(transport: Any, timing: str) -> Finding:
     detail = f"{name}, id {identifier}"
     if payload.get("version"):
         detail += f", device version {payload['version']}"
-    if identifier is not None and timing:
-        try:
-            match = resolve(default_library(), name, timing=timing, program_id=str(identifier))
-            version = match.program.package.config.version_text
-            detail += f", local version {version}, local content {match.digest}"
-        except (ContentError, OSError, ValueError) as err:
-            detail += f", local content unresolved ({err})"
+    local = local_identity(name, str(identifier) if identifier is not None else None, timing)
+    if "local_error" in local:
+        detail += f", local content unresolved ({local['local_error']})"
+    else:
+        detail += f", local version {local['local_version']}, local content {local['local_content']}"
     return Finding("program.identity", True, detail)
 
 
