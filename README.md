@@ -88,6 +88,7 @@ through `docker run`.
 
 - [docs/workflow.md](docs/workflow.md) — worked example: clip and track in, finished render out
 - [docs/design.md](docs/design.md) — the design being realized; §11 effect intensity and safety
+- [Program diagnostics](docs/program-diagnostics.md) — compare firmware and program identities and inspect failed takes
 - [docs/temporal.md](docs/temporal.md) — temporal measurements, paired capture pilot and predictive evaluation
 - [docs/program-model.md](docs/program-model.md) — each program's parameters from its `.vmprog`, and which are live from its HDL
 - [docs/hardware.md](docs/hardware.md) — measured rig behaviour and its consequences

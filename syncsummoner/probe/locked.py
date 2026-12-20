@@ -475,6 +475,12 @@ def capture(
             record.setdefault("fault", "CcMapError: the CC map changed across the session")
     finally:
         rig.transport.close()
+    from syncsummoner.device.doctor import local_identity
+
+    record["identity"] = {
+        **local_identity(program, (record.get("program_info") or {}).get("id"), config.timing),
+        "timing": config.timing,
+    }
     said = []
     for out, chunk in zip(outs, chunks):
         mine = {**record, "chunk": chunk.first, "writes": int(chunk.plan.size), "session_takes": len(outs)}

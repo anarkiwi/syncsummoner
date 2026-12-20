@@ -42,6 +42,23 @@ def _doctor_cmd(args: argparse.Namespace) -> int:
 
     if args.format not in SESSION_FORMATS:
         raise ValueError(f"unknown format {args.format!r}; known: {', '.join(SESSION_FORMATS)}")
+    from syncsummoner.compose.diagnostics import changes, diagnose_takes
+
+    baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8")) if args.baseline else None
+
+    def emit(summary):
+        if baseline is not None:
+            summary["changes"] = changes(baseline, summary)
+        print(json.dumps(summary, indent=2))
+        return 0 if summary["ok"] else 1
+
+    if args.takes:
+        from syncsummoner.compose.render import RenderConfig
+
+        if args.loop or args.latency or args.fix:
+            raise ValueError("--takes is offline and incompatible with --loop, --latency or --fix")
+        summary = diagnose_takes(args.takes, RenderConfig.for_format(args.format))
+        return emit(summary)
     doctor = Doctor(
         Format(args.format, *SESSION_FORMATS[args.format]),
         host=args.source_host or DEFAULT_HOST,
@@ -55,8 +72,7 @@ def _doctor_cmd(args: argparse.Namespace) -> int:
     for finding in findings:
         (LOG.info if finding.ok else LOG.error)("%s", format_finding(finding))
     summary = report(findings)
-    print(json.dumps(summary, indent=2))
-    return 0 if summary["ok"] else 1
+    return emit(summary)
 
 
 def _device_cmd(args: argparse.Namespace) -> int:
@@ -702,6 +718,10 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     for name in ("list", "ping", "programs"):
         device_sub.add_parser(name).set_defaults(func=_device_cmd)
     doctor = device_sub.add_parser("doctor", help="check the source host, capture card and device")
+    doctor.add_argument("--baseline", help="compare with a previous doctor JSON report")
+    doctor.add_argument(
+        "--takes", nargs="+", help="diagnose recorded programs offline from takes and sidecars"
+    )
     doctor.add_argument("--source-host", help="ssh target driving the stimulus and the HDMI link")
     doctor.add_argument("--format", default="1080p30", help="session format the rig runs at")
     doctor.add_argument("--capture", default="/dev/video0")
