@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits
+from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits, switching_bits
 from syncsummoner.progress import track
 
 
@@ -152,6 +152,7 @@ def _test_report(trace, models):
 
         audio = analyze_audio(*load_audio(trace.audio), rng=np.random.default_rng(0))
         out["audio"] = audio_report(audio, trace.times, models["mixture"])
+        out["switching_audio"] = audio_report(audio, trace.times, models["switching"])
     return out
 
 
@@ -180,10 +181,13 @@ def evaluate(manifest: Path, *, order: int = 3, bins: int = 8) -> dict:
             bins=bins,
             past=past if i == 0 else None,
         )
-        mixture = mixture_bits(models)
+        experts = models.copy()
         if i == 0:
-            models["short_mixture"] = mixture_bits({k: v for k, v in models.items() if k != "multiscale"})
-        models["mixture"] = mixture
+            short = {k: v for k, v in experts.items() if k != "multiscale"}
+            models["short_mixture"] = mixture_bits(short)
+            models["short_switching"] = switching_bits(short)
+        models["mixture"] = mixture_bits(experts)
+        models["switching"] = switching_bits(experts)
         report["lags"][str(span)] = _summary(models, ~mask)
         if i == 0:
             if not report["lags"][str(span)]["events"]:

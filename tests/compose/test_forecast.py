@@ -57,6 +57,7 @@ def test_temporal_cli(tmp_path, capsys, monkeypatch):
     result = json.loads(capsys.readouterr().out)
     test = result["test"][0]
     assert test["audio"] == ["track.wav", 16, 12]
+    assert test["switching_audio"] == ["track.wav", 16, 12]
     assert result["lags"]["2"]["events"] == 9
     assert test["labels"]["source_cuts"]["marked"] == 3
     assert {k: v["events"] for k, v in test["labels"].items()} == {
@@ -67,6 +68,8 @@ def test_temporal_cli(tmp_path, capsys, monkeypatch):
     }
     assert test["bits"]["history"] < test["bits"]["marginal"]
     assert "short_mixture" in test["bits"]
+    assert "short_switching" in test["bits"]
+    assert test["bits"]["switching"] == result["lags"]["1"]["bits"]["switching"]
 
 
 @pytest.mark.parametrize(
