@@ -101,7 +101,7 @@ syncsummoner judge take.mkv --source timecoded.mkv --temporal cuda
 ```
 
 The optional output `<take>.temporal.npz` uses the same attribution and cached
-96×54 YUV as evidence. Version 1 records source and take content keys, source
+96×54 YUV as evidence. Version 2 records source and take content keys, source
 frame numbers, capture indices, clock ambiguity, a per-frame validity mask
 and whether the saved chroma verdict required an exchange. Without a verdict
 the recording's own plane order is used.
@@ -113,6 +113,16 @@ touching an ambiguous or driver-flagged frame have NaN changes. Use the
 validity mask before aggregation. A moving geometric transform can move the
 residual even when its controls are constant. The residual measures change
 in the transform's effect, without claiming that a control caused it.
+
+Version 2 keeps the frame differences in `changes`. It adds `spans` of
+1, 2, 4, 8, 16 and 32 source frames and stores the remaining five in
+`longer[frame, lag_index, signal, plane]`. A gap, signal loss or capture
+error anywhere in a span invalidates it. `breaks` marks run starts.
+`times` are source presentation seconds including any lead. `landings`
+has bit p−1 set for a write to parameter p and −1 for uncertain intervals.
+`program`, `source_seed` (empty if unknown) and `evidence_ok` support
+[split checks and prediction](temporal.md#held-out-prediction).
+Regenerate version 1 sidecars from the recordings before evaluation.
 
 The standalone `syncsummoner.aesthetics.temporal.temporal_changes` also accepts
 a frame span and batch size. CPU and CUDA use signed differences and integer

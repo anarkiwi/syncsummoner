@@ -26,9 +26,10 @@ def _conditional(
     test: np.ndarray,
     age: np.ndarray,
     order: int,
+    bins: int,
     known: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Each suffix inherits one pseudocount distributed as its shorter-context prediction."""
+    """Use the longest supported suffix with a fresh KT distribution, falling back on unseen contexts."""
     prob = prior.copy()
     if known is not None and np.ptp(known[train]) == 0:
         return prob
@@ -46,7 +47,8 @@ def _conditional(
         total = np.bincount(ids[fit], minlength=int(ids.max()) + 1)
         seen = np.bincount(joint[fit], minlength=int(joint.max()) + 1)
         index = at[score]
-        prob[index] = (seen[joint[score]] + prob[index]) / (total[ids[score]] + 1)
+        n = total[ids[score]]
+        prob[index] = np.where(n, (seen[joint[score]] + 0.5) / (n + bins / 2), prob[index])
     return prob
 
 
@@ -78,11 +80,11 @@ def _inputs(output, source, controls, train, test, breaks, order, bins):
     return y, x, codes, train & valid, test & valid, reset
 
 
-def _extend(prob, context, feature, symbols, train, test, age, order):
+def _extend(prob, context, feature, symbols, train, test, age, order, bins):
     """Skip a covariate when it cannot distinguish additional training contexts."""
     combined = _pair(context, feature)
     if np.unique(combined[train]).size != np.unique(context[train]).size:
-        prob = _conditional(prob, symbols, train, test, age, order, combined)
+        prob = _conditional(prob, symbols, train, test, age, order, bins, combined)
     return prob, combined
 
 
@@ -129,7 +131,7 @@ def heldout_bits(
     counts = np.bincount(symbols[train], minlength=int(symbols.max()) + 1)
     marginal = np.full(y.size, np.nan)
     marginal[test] = (counts[symbols[test]] + 0.5) / (train.sum() + bins / 2)
-    args = (symbols, train, test, age, order)
+    args = (symbols, train, test, age, order, bins)
     history = _conditional(marginal, *args)
     conditioned = _conditional(history, *args, current)
     models = [marginal, history, conditioned]
@@ -145,7 +147,26 @@ def heldout_bits(
                 break
             feature = _symbols(column, train & usable, bins)
             conditioned, current = _extend(
-                conditioned, current, feature, symbols, train & usable, test & usable, age, order
+                conditioned, current, feature, symbols, train & usable, test & usable, age, order, bins
             )
         models.append(conditioned)
     return {key: -np.log2(p) for key, p in zip(names, models)}
+
+
+def mixture_bits(models: dict[str, np.ndarray]) -> np.ndarray:
+    """Causal equal-prior Bayesian mixture, restarting at each gap in the common test support.
+
+    The cumulative surprise through an observation is the negative log of the
+    mean expert likelihood for that prefix. Its increment scores the observation.
+    """
+    from scipy.special import logsumexp
+
+    bits = np.stack(list(models.values()))
+    good = np.isfinite(bits).all(axis=0)
+    edges = np.flatnonzero(np.diff(np.r_[False, good, False]))
+    result = np.full(good.shape, np.nan)
+    for start, stop in edges.reshape(-1, 2):
+        logp = -np.log(2) * bits[:, start:stop].cumsum(axis=1)
+        total = (np.log(len(models)) - logsumexp(logp, axis=0)) / np.log(2)
+        result[start:stop] = np.diff(total, prepend=0.0)
+    return result

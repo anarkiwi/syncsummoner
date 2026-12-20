@@ -84,16 +84,63 @@ the baseline profiles.
    uncertainty. Expand only where benefits repeat on held-out material.
    An improvement in strip readability alone does not establish transfer.
 
-## Proposed multiscale experiment
+## Matched motion for parameter discovery
 
-Keep source cuts, parameter landings, setting transitions and edits as distinct
-event labels. Extract YUV change over multiple lags within valid runs. Align
-to presentation times and pool into beats, bars and phrases with coverage
-reported for each window. Train quantizers on the training split only.
+Use a fixed shot for paired controls. Keep seed, shot length and zero-based
+shot index constant. This repeats the E2 trajectory with moving padding and
+stores results under a distinct `fixed-v1` identity.
 
-Compare marginal, suffix-history, source-conditioned and source-plus-control
-predictors by held-out bits per event. Split by program, stimulus seed and
-source clip before cutting windows. Compare audiovisual alignment against
-circular shifts and phrase permutations. Use blinded paired render preferences
-to evaluate musical response separately from predictive accuracy. Only then
-add validated targets to the planner. Keep technical gates independent.
+```sh
+syncsummoner --stall 25 probe timecode --synthetic 4 --repeat-shot 8 \
+  --shot-frames 45 --colour full --periods 24 --out fixed.mkv
+```
+
+## Held-out prediction
+
+Generate [v2 sidecars](judging.md#temporal-measurements) with
+`judge --temporal cpu` or `judge --temporal cuda`. Run
+`syncsummoner temporal split.json --bins 8 --order 3 > scores.json`.
+Paths are relative to the manifest. For example, use two different programs
+recorded on separate sources with the following manifest.
+
+```json
+{
+  "train": [{"take": "a.mkv.temporal.npz"}],
+  "test": [{
+    "take": "b.mkv.temporal.npz",
+    "segments": [{"start": 0, "stop": 900, "clip": "scene-b", "seed": 6}],
+    "source_cuts": [196], "settings": [60], "edits": [512]
+  }]
+}
+```
+
+Frame numbers start at zero in the clip body. Segments exclude their stop.
+Omit segments to use the whole body. Each take appears once. Programs, clip
+IDs and seeds must be disjoint across folds. Source content keys supply
+default clip IDs. For compilations, label **every** segment with a stable
+clip ID and any synthetic seed, even across encodes. The evaluator checks
+declared IDs, recorded seeds and overlapping frame numbers on identical
+sources. It cannot identify unlabelled excerpts or hidden device state.
+
+Each lag predicts the mean across YUV planes of absolute output change.
+Training midranks define the bins, with ties kept together. Compare bits per
+event within the same target and fold. Lower values indicate better prediction.
+The marginal uses half a count per bin. Each expert uses its longest observed
+suffix with the same smoothing, backing off on unseen contexts. History adds
+past output, source adds the known current input change, and control adds
+the current parameter write mask. The mask omits direction and magnitude.
+For the one-frame target, multiscale adds longer changes ending one frame
+earlier. The short mixture starts with equal weights on the first four
+experts. The full mixture includes multiscale. Both update weights by
+likelihood after each prediction, keeping training counts frozen.
+
+Gaps, segment starts, uncertain landings and edit boundaries reset histories
+and mixture weights. Source cuts, settings and landings remain scoreable.
+Each label reports marked and scored counts. An edit has no crossing score.
+An optional test field `"audio": "track.wav"` pools full-mixture bits into
+beats, bars and phrases and reports onset correlations against rotations
+and phrase reorderings. Align audio zero to source PTS zero, including leads.
+Check coverage before interpreting those descriptive comparisons.
+
+See the [hardware evaluation](pilot/temporal.md). Musical preference still
+requires blinded paired renders before changing planning weights.

@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 
-from syncsummoner.aesthetics.prediction import heldout_bits
+from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits
 
 
 def test_suffix_counts_back_off_to_kt_and_never_learn_the_test():
@@ -16,7 +16,7 @@ def test_suffix_counts_back_off_to_kt_and_never_learn_the_test():
     for values in bits.values():
         assert np.isnan(values[train]).all()
     np.testing.assert_allclose(bits["marginal"][~train], 1)
-    np.testing.assert_allclose(2 ** -bits["history"][~train], [0.5, 2.5 / 3, 0.875, (1 + 2.5 / 3) / 2])
+    np.testing.assert_allclose(2 ** -bits["history"][~train], [0.5, 2.5 / 3, 0.75, 0.75])
     assert 2 ** -bits["source"][4] == pytest.approx(2.5 / 3)
 
 
@@ -63,7 +63,7 @@ def test_long_histories_do_not_wrap_and_unseen_symbols_keep_prior_mass():
     bits = heldout_bits(y, np.zeros_like(y), None, train, ~train, order=64)
     assert np.isfinite(bits["history"][~train]).all()
     assert bits["marginal"][120] == pytest.approx(np.log2(208))
-    assert bits["history"][120] > bits["marginal"][120]
+    assert bits["history"][120] == pytest.approx(np.log2(168))
     assert bits["history"][121] == bits["marginal"][121]
     np.testing.assert_equal(bits["source"], bits["history"])
 
@@ -118,3 +118,10 @@ def test_multiscale_uses_only_available_past_and_resets(events):
         y, np.zeros_like(y), events, train, ~train, order=0, past=past, breaks=np.arange(40) == 32
     )
     np.testing.assert_equal(scales[:-1], changed["multiscale"][:-1])
+
+
+def test_bayesian_mixture_scores_before_observation_and_resets():
+    models = {"a": -np.log2([0.25, 0.75, np.nan, 0.25]), "b": -np.log2([0.75, 0.25, np.nan, 0.75])}
+    bits = mixture_bits(models)
+    np.testing.assert_allclose(2**-bits, [0.5, 0.375, np.nan, 0.5])
+    assert bits[:2].sum() <= min(x[:2].sum() for x in models.values()) + 1

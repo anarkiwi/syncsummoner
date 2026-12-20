@@ -11,6 +11,7 @@ import pytest
 from syncsummoner import naming
 from syncsummoner.compose import judge as J
 from syncsummoner.compose import locktake
+from syncsummoner.compose.evidence import LANDED
 from syncsummoner.compose import takecheck as T
 from syncsummoner.compose.cut import Cut
 from syncsummoner.compose.score import Layer, Score, Section
@@ -30,6 +31,8 @@ class Proof:
     """Evidence that holds, as far as judging reads it."""
 
     ok = True
+    program = "test"
+    landed = types.SimpleNamespace(rows=np.empty(0, LANDED))
 
     def lines(self):
         return ["proven"]
@@ -129,7 +132,7 @@ def test_temporal_sidecar_uses_the_attributed_source_and_corrects_chroma(tmp_pat
         config=CONFIG,
         program="test",
         temporal="cpu",
-        source=decoded.Features({"small": src}, "source"),
+        source=decoded.Features({"small": src, "times": np.arange(6) / 30}, "source"),
         features=decoded.Features({"small": out, "luma": out[:, 0]}, "output"),
     )
     with np.load(f"{take}.temporal.npz") as result:
@@ -138,3 +141,11 @@ def test_temporal_sidecar_uses_the_attributed_source_and_corrects_chroma(tmp_pat
         np.testing.assert_array_equal(np.asarray(result["changes"])[1, 2], 0)
         np.testing.assert_array_equal(np.asarray(result["changes"])[1, 1], [0, 110, 0])
         assert np.isnan(np.asarray(result["changes"])[2]).all()
+
+
+def test_landing_codes():
+    rows = np.zeros(4, dtype=LANDED)
+    rows["first"] = [2, 2, 3, 6]
+    rows["last"] = [2, 2, 4, np.iinfo(np.int64).max]
+    rows["param"] = [1, 12, 2, 3]
+    np.testing.assert_array_equal(J.landing_codes(rows, 8), [0, 0, 2049, -1, -1, 0, -1, -1])

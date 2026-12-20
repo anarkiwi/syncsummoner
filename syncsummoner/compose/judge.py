@@ -16,17 +16,18 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from syncsummoner.aesthetics.temporal import temporal_changes
-from syncsummoner.compose import chroma, locktake
+from syncsummoner.aesthetics.temporal import multiscale_changes
+from syncsummoner.compose import chroma, frameline, locktake
 from syncsummoner.compose.cut import Cut
 from syncsummoner.compose.evidence import Evidence, EvidenceError
-from syncsummoner.compose.lock import Attribution, attribute_take
+from syncsummoner.compose.lock import Attribution, attribute_take, signal_lost
 from syncsummoner.compose.score import Layer, Score
 from syncsummoner.compose.takecheck import CheckReport, check_takes
 from syncsummoner.device.recorder import TakeReport, inspect_luma
 from syncsummoner.device.v4l2rec import FLAG_ERROR
 from syncsummoner.naming import evidence_path, meta_path, read_record
 from syncsummoner.probe import decoded
+from syncsummoner.probe.store import atomic_write
 from syncsummoner.progress import LOG, configure
 
 #: How judging processes start: fresh interpreters, inheriting none of the decoders' threads.
@@ -89,7 +90,18 @@ def schedule_report(score: str | Path, profiles: Mapping[str, Any], program: str
     return f"{program}: {locktake.describe_load(auto, plan, rows, wire_messages(DEFAULT_CC_MSB))}"
 
 
-def _save_temporal(take, found, features, source, temporal):
+def landing_codes(rows, count):
+    """One bit per parameter at exact landings. Ambiguous intervals have unknown controls."""
+    codes = np.zeros(count, dtype=np.int64)
+    first, last = rows["first"], rows["last"]
+    exact = (first == last) & (first >= 0) & (first < count) & (rows["sent"] >= 0)
+    np.bitwise_or.at(codes, first[exact], 1 << (rows["param"][exact].astype(np.int64) - 1))
+    for start, end in zip(first[first < last], last[first < last]):
+        codes[max(0, start) : max(0, int(end) + 1)] = -1
+    return codes
+
+
+def _save_temporal(take, found, features, source, temporal, proof, clip):
     """Save aligned features and exclude transitions touching unresolved or flagged captures."""
     at = found.source_offset + np.arange(len(found.picked))
     picked = found.picked
@@ -101,25 +113,50 @@ def _save_temporal(take, found, features, source, temporal):
     if exchanged:
         out[:, [1, 2]] = out[:, [2, 1]]
     LOG.info("%s: measuring temporal changes on %s", take, temporal)
-    changes = temporal_changes(
-        source.small[found.source_offset : found.source_offset + len(at)], out, backend=temporal
-    )
-    invalid = ambiguity > 0
+    valid = ambiguity == 0
+    breaks = np.zeros(len(at), bool)
     if features.log is not None:
-        invalid |= (features.log["flags"][picked] & FLAG_ERROR) != 0
-    changes[1:][invalid[:-1] | invalid[1:]] = np.nan
-    np.savez(
-        f"{take}.temporal.npz",
-        source_frame=at,
-        capture=picked,
-        ambiguity=ambiguity,
-        valid=~invalid,
-        changes=changes,
-        source_key=source.key,
-        take_key=features.key,
-        exchanged=exchanged,
-        version=1,
+        log = features.log
+        lost = signal_lost(log) | ((log["flags"] & FLAG_ERROR) != 0)
+        valid &= ~lost[picked]
+        run = frameline.segments(log["t_ns"], log["sequence"])
+        breaks[1:] = np.diff((run + np.cumsum(lost))[picked]) != 0
+    spans = (1, 2, 4, 8, 16, 32)
+    values = multiscale_changes(
+        source.small[found.source_offset : found.source_offset + len(at)],
+        out,
+        spans=spans,
+        valid=valid,
+        breaks=breaks,
+        backend=temporal,
     )
+    times = source.times[at]
+    stimulus = read_record(Path(f"{clip}.stimulus.json")).get("stimulus", {})
+
+    def write(path):
+        with path.open("wb") as stream:
+            np.savez(
+                stream,
+                source_frame=at,
+                capture=picked,
+                ambiguity=ambiguity,
+                valid=valid,
+                breaks=breaks,
+                times=times - times[0],
+                spans=spans,
+                changes=values[:, 0],
+                longer=values[:, 1:],
+                landings=landing_codes(proof.landed.rows, len(at)),
+                program=proof.program,
+                evidence_ok=proof.ok,
+                source_key=source.key,
+                source_seed=str(stimulus.get("seed", "")),
+                take_key=features.key,
+                exchanged=exchanged,
+                version=2,
+            )
+
+    atomic_write(Path(f"{take}.temporal.npz"), write)
 
 
 def judge_take(
@@ -162,7 +199,7 @@ def judge_take(
     )
     evidence_path(take).write_text(proof.to_json(), encoding="utf-8")
     if temporal:
-        _save_temporal(take, found, features, source, temporal)
+        _save_temporal(take, found, features, source, temporal, proof, clip)
     report = inspect_luma(features.luma, start=found.first_capture)
     check = None
     if score is not None:
@@ -206,6 +243,7 @@ def recorded(take: str | Path, options: dict) -> dict:
             judged = judge_take(
                 take,
                 clip=options["source"],
+                source=options.get("source_features"),
                 config=config,
                 program=options["program"],
                 score=score,
@@ -250,10 +288,12 @@ def judge_takes(
     workers = workers or max(1, len(os.sched_getaffinity(0)) // jobs)
     config = options["config"]
     ffmpeg = getattr(config, "ffmpeg", "ffmpeg")
-    decoded.features(options["source"], decoded.Spec.of(config), workers=workers, ffmpeg=ffmpeg)
+    source = decoded.features(options["source"], decoded.Spec.of(config), workers=workers, ffmpeg=ffmpeg)
     asked = {**options, "workers": workers, "threads": 2 if jobs > 1 else None}
     if jobs == 1:
+        asked["source_features"] = source
         return [recorded(take, asked) for take in takes]
+    del source
     context = multiprocessing.get_context(START_METHOD)
     with ProcessPoolExecutor(jobs, mp_context=context, initializer=configure, initargs=(verbosity,)) as pool:
         return list(pool.map(recorded, takes, [asked] * len(takes)))
