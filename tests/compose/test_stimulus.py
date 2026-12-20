@@ -127,3 +127,54 @@ def test_the_gamut_saturation_meets_the_tightest_primary_and_mirrors_about_mid_g
     sat = stimulus.gamut_saturation(0.5)
     assert sat / 2 * 2 * (1 - stimulus.KB) == pytest.approx(0.5)
     assert stimulus.gamut_saturation(0.3) == pytest.approx(stimulus.gamut_saturation(0.7))
+
+
+def test_structured_period_and_key():
+    stim = Stimulus(seed=7, shot_frames=18, structured=3, phase=3, **SMALL)
+    key = stim.key()
+    assert key["family"] == "structured-v1"
+    assert key["phases"] == {
+        "settle": [0, 3],
+        "still": [3, 6],
+        "forward": [6, 10],
+        "reverse": [10, 15],
+        "decay": [15, 18],
+    }
+    assert key["stimulus"]["structured"] == 3 and key["stimulus"]["phase"] == 3
+    legacy = Stimulus(seed=7, **SMALL).key()
+    assert set(legacy) == {"stimulus"} and not {"structured", "phase"} & legacy["stimulus"].keys()
+    with pytest.raises(ValueError, match="structured"):
+        Stimulus(seed=7, shot_frames=10, structured=3, phase=3, **SMALL)
+
+
+def test_structured_motion_retraces_then_cuts_and_repeats():
+    stim = Stimulus(seed=7, shot_frames=17, structured=3, phase=3, **SMALL)
+    frames = list(stim.frames(0, 17))
+    assert np.array_equal(frames[0], stim.frame(17))
+    assert np.array_equal(frames[-1], stim.frame(-1))
+    assert not np.array_equal(
+        frames[0], Stimulus(seed=8, shot_frames=17, structured=3, phase=3, **SMALL).frame(0)
+    )
+    for i, frame in enumerate(frames):
+        flow = stim.flow(i)
+        following = stim.frame(i + 1)
+        if i in (13, 16):
+            assert np.isnan(flow).all() and not np.array_equal(frame, following)
+        else:
+            dx = int(flow[0, 0, 0])
+            assert np.sign(dx) == (1 if 5 <= i < 9 else -1 if 9 <= i < 13 else 0)
+            assert np.array_equal(np.roll(frame, dx, axis=1), following)
+    assert np.array_equal(frames[5], frames[13])
+    ti = np.diff(np.asarray(frames[5:14], dtype=float), axis=0).std(axis=(1, 2, 3))
+    assert np.ptp(ti[:4]) > 0 and np.allclose(ti[:4], ti[4:][::-1])
+
+
+def test_structured_chart_colour_pair_preserves_luma():
+    spec = {"seed": 8, "shot_frames": 18, "structured": 3, "phase": 3, **SMALL}
+    bw = Stimulus(**spec, coverage=Coverage().monochrome())
+    full = Stimulus(**spec, coverage=Coverage().full_colour())
+    for index in (0, 8, 12, 17):
+        grey, colour = bw.frame(index), full.frame(index)
+        assert np.all(grey == grey[..., :1]) and np.any(colour != colour[..., :1])
+        luma = colour @ np.array([stimulus.KR, 1 - stimulus.KR - stimulus.KB, stimulus.KB])
+        assert np.max(np.abs(luma - grey[..., 0])) <= 1
