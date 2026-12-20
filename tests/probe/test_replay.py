@@ -455,3 +455,17 @@ def test_a_locked_takes_rows_are_scored_against_the_clip_frames_they_played(clip
     (kept,), how = R.survival_metrics(rows, played, [None] * 40, stimulus, (si, ti))
     assert how == "take" and kept["motion_follow"] > 0.99
     assert kept["si_ratio"] == pytest.approx(1.0, abs=1e-3)
+
+
+def test_structured_follow_excludes_stationary_intervals(clip):
+    from syncsummoner.compose.stimulus import phases
+
+    frames, series = clip[0], clip[1]
+    rows = [FrameRow(frame=j, program="p", params=(0,) * 12, setpoint=0, shown=7 + j) for j in range(40)]
+    stimulus = {"frames": PERIOD, "lead": 7, "family": "structured-v1", "phases": phases(40, 4, 8)}
+    played = [f[:-STRIP, :, 0] for f in frames[:40]]
+    played[:12] = [np.zeros_like(played[0])] * 12
+    played[32:] = [np.zeros_like(played[0])] * 8
+    (kept,), _ = R.survival_metrics(rows, played, [], stimulus, series)
+    assert kept["si_ratio"] == pytest.approx(1.0, abs=1e-3)
+    assert kept["motion_follow"] > 0.99

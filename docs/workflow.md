@@ -324,7 +324,8 @@ from the order its capture kept or, for a take captured before that, measured on
 clip's lead-in. A dry lead-in that came back exchanged is counted, not failed: that take is read put right
 ([hardware.md](hardware.md#a-programs-422-packing-can-come-back-exchanged)).
 
-`probe timecode --synthetic SEED` makes the clip from the synthetic stimulus, every frame moving, its
+The [structured stimulus pilot](temporal.md#structured-stimulus-pilot) repeats labelled motion and still phases across settings.
+By default `probe timecode --synthetic SEED` makes a moving noise clip, its
 spec kept beside it (`clip.mkv.stimulus.json`) so any frame and its flow can be made again; footage
 can still be given instead. `probe timecode` writes the clip a sweep's sessions play, its lead-in and lead-out each sized to
 hold, with no dry control, a load as long as the device stall guard lets a wait run (`--stall`, else

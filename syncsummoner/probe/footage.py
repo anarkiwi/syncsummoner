@@ -300,6 +300,22 @@ def source_frame(shown: np.ndarray, lead: int) -> np.ndarray:
     return np.asarray(shown, dtype=np.int64) - int(lead)
 
 
+def motion_span(shown: np.ndarray, stimulus: dict, setpoint: int) -> slice:
+    """Indices of one complete forward and reverse traversal in a setting's ordered played frames."""
+    if stimulus.get("family") != "structured-v1":
+        return slice(None)
+    clip = source_frame(shown, stimulus["lead"])
+    phases = stimulus["phases"]
+    start, stop = phases["forward"][0], phases["reverse"][1]
+    period = phases["decay"][1]
+    at = np.flatnonzero(clip % period == start)
+    if at.size == 1:
+        span = slice(int(at[0]), int(at[0]) + stop - start)
+        if np.array_equal(clip[span], clip[at[0]] + np.arange(stop - start)):
+            return span
+    raise ValueError(f"setpoint {setpoint} lacks a unique complete motion window")
+
+
 def unit_frames(frames: np.ndarray):
     """Stored 8-bit frames one at a time in the unit range the metrics take."""
     return (frame.astype(np.float32) / np.float32(255.0) for frame in frames)

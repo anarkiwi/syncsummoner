@@ -1,9 +1,10 @@
 """A synthetic moving picture whose motion is known on every frame, made from a seed and nothing stored.
 
-Each shot is a tileable band-limited colour noise texture under drift, spin and zoom, a scrambled Sobol
+Default shots use tileable band-limited colour noise texture under drift, spin and zoom, a scrambled Sobol
 point over :class:`Coverage`. Each frame's motion is scaled to a TI drawn afresh for it, so the picture's
 TI is white about one level and every frame is an independent sample for the follow test; frame ``k``
-depends on seed, raster and ``k``.
+depends on seed, raster and ``k``. Structured shots repeat a chart and its seeded motion,
+with labelled stillness, reversal and post-cut decay.
 """
 
 from __future__ import annotations
@@ -108,6 +109,61 @@ def _span(lo_hi: tuple[float, float], x: float) -> float:
     return float(lo_hi[0] + x * (lo_hi[1] - lo_hi[0]))
 
 
+def phases(shot_frames: int, structured: int, phase: int) -> dict[str, list[int]]:
+    """Half-open spans in one structured period, splitting motion around a reversal."""
+    start, end = structured + phase, shot_frames - phase
+    if min(structured, phase) < 1 or end - start < 2:
+        raise ValueError("structured stimulus requires positive settle, still, forward, reverse and decay")
+    middle = (start + end) // 2
+    return {
+        "settle": [0, structured],
+        "still": [structured, start],
+        "forward": [start, middle],
+        "reverse": [middle, end],
+        "decay": [end, shot_frames],
+    }
+
+
+@lru_cache(maxsize=16)
+def _chart_path(seed: int, width: int, frames: int, settle: int, phase: int) -> np.ndarray:
+    """Shuffle strides up to a coarse bar width and retrace, splitting one step for an odd length."""
+    spans = phases(frames, settle, phase)
+    start, middle = spans["forward"]
+    end = spans["reverse"][1]
+    strides = np.rint(np.linspace(2, max(3, width // 32), middle - start)).astype(int)
+    np.random.default_rng(seed).shuffle(strides)
+    reverse = strides[::-1]
+    if len(reverse) < end - middle:
+        reverse = np.r_[1, reverse[0] - 1, reverse[1:]]
+    path = np.zeros((frames, 4))
+    path[start:end, 0] = np.cumsum(np.r_[-strides, reverse])
+    path.flags.writeable = False
+    return path
+
+
+@lru_cache(maxsize=4)
+def _chart(seed: int, width: int, height: int, coverage: Coverage, decay: bool) -> np.ndarray:
+    """Periodic test chart with silhouettes, a ramp, gratings and a fine checkerboard."""
+    rng = np.random.default_rng(seed)
+    y, x = np.ogrid[:height, :width]
+    u, v = x / width, y / height
+    disk = ((u - 0.25) * width) ** 2 + ((v - 0.25) * height) ** 2 < (min(width, height) / 5) ** 2
+    coarse = (x // max(1, width // 32)) % 2
+    fine = (x // 2 + y // 2) % 2
+    signal = np.where(v < 0.5, np.where(u < 0.5, disk, 2 * u - 1), np.where(u < 0.5, coarse, fine))
+    diamond = abs(u - 0.38) + abs(v - 0.30)
+    signal = np.where(diamond < 0.18, np.floor(diamond * 64) % 2, signal)
+    signal = np.roll(signal, (rng.integers(height), rng.integers(width)), axis=(0, 1))
+    level = sum(coverage.level) / 2
+    luma = level + (signal - 0.5) * sum(coverage.contrast) * (-1 if decay else 1)
+    hue = 2 * math.pi * (np.where(v < 0.5, np.floor(8 * u) / 8, u + v) + rng.random())
+    radius = np.minimum(luma, 1 - luma) * sum(coverage.saturation) / 2
+    red = luma + 2 * (1 - KR) * radius * np.sin(hue)
+    blue = luma + 2 * (1 - KB) * radius * np.cos(hue)
+    green = (luma - KR * red - KB * blue) / (1 - KR - KB)
+    return (np.clip(np.stack([red, green, blue], axis=-1), 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
 @dataclass(frozen=True)
 class Stimulus:
     """Shots of ``shot_frames`` frames at ``width`` by ``height``, drawn from ``seed`` over ``coverage``."""
@@ -119,9 +175,21 @@ class Stimulus:
     texture: int = 1024
     coverage: Coverage = field(default_factory=Coverage)
 
+    structured: int = 0
+    phase: int = 0
+
+    def __post_init__(self) -> None:
+        if self.structured or self.phase:
+            phases(self.shot_frames, self.structured, self.phase)
+
     def key(self) -> dict:
         """Everything a frame depends on, JSON-ready."""
-        return {"stimulus": asdict(self)}
+        spec = asdict(self)
+        if self.structured:
+            spans = phases(self.shot_frames, self.structured, self.phase)
+            return {"stimulus": spec, "family": "structured-v1", "phases": spans}
+        del spec["structured"], spec["phase"]
+        return {"stimulus": spec}
 
     def shot(self, k: int) -> Shot:
         """Shot ``k``'s parameters; any integer ``k``, negative ones for a lead-in."""
@@ -148,6 +216,8 @@ class Stimulus:
 
     def path(self, k: int) -> np.ndarray:
         """Shot ``k``'s motion before each frame: ``(shot_frames, 4)`` of x, y, angle and log zoom."""
+        if self.structured:
+            return _chart_path(self.seed, self.width, self.shot_frames, self.structured, self.phase)
         return _path(self.shot(k), self.shot_frames, (self.width, self.height), self.texture)
 
     def transform(self, index: int) -> np.ndarray:
@@ -164,7 +234,8 @@ class Stimulus:
 
         The texture point a pixel shows on this frame is where the next frame's inverse transform puts it.
         """
-        if self.placed(index)[1] + 1 >= self.shot_frames:
+        following = self.placed(index)[1] + 1
+        if following == self.shot_frames or (self.structured and following == self.shot_frames - self.phase):
             return np.full((self.height, self.width, 2), np.nan)
         y, x = np.indices((self.height, self.width), dtype=np.float64)
         here = np.einsum("ij,jhw->ihw", self.transform(index), np.stack([x, y, np.ones_like(x)]))
@@ -176,6 +247,12 @@ class Stimulus:
         """Frame ``index`` as ``uint8`` RGB at the raster."""
         import cv2  # pylint: disable=import-outside-toplevel,no-member
 
+        if self.structured:
+            k, i = self.placed(index)
+            chart = _chart(
+                self.seed, self.width, self.height, self.coverage, i >= self.shot_frames - self.phase
+            )
+            return np.roll(chart, -int(self.path(k)[i, 0]), axis=1)
         shot = self.shot(self.placed(index)[0])
         warped = cv2.warpAffine(  # pylint: disable=no-member
             _texture(self.texture, shot.wavelength, shot.seed),

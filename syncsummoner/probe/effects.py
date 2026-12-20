@@ -9,6 +9,7 @@ entry is keyed by whether its clip was black and white or colour, so one profile
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import multiprocessing
@@ -26,6 +27,7 @@ from syncsummoner import aesthetics
 from syncsummoner.device.stored import captures
 from syncsummoner.probe.archive import EXCHANGED, GAP, FrameArchive, stimulus_of
 from syncsummoner.probe.chroma import SWAP
+from syncsummoner.probe.footage import motion_span
 from syncsummoner.naming import profile_path, slug
 from syncsummoner.progress import LOG, configure, track
 
@@ -34,6 +36,7 @@ __all__ = [
     "COLOUR",
     "clip_frames",
     "clip_kind",
+    "profile_kind",
     "decode",
     "entry_of",
     "factor",
@@ -117,6 +120,15 @@ def clip_kind(stimulus: dict) -> tuple[str, list[float]]:
     return (BW if max(saturation) <= 0.0 else COLOUR), saturation
 
 
+def profile_kind(record: dict) -> str:
+    """Profile key shared by sweep certification and measurement."""
+    kind, _ = clip_kind(record)
+    if "family" not in record:
+        return kind
+    digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    return f"{record['family']}-{kind}-{digest[:16]}"
+
+
 def _groups(rows: Sequence[Any]) -> dict[int, tuple[tuple[int, ...], list[tuple[int, int]]]]:
     """Each setpoint's parameters and its ``(capture, clip frame)`` pairs in clip order."""
     out: dict[int, tuple[tuple[int, ...], list[tuple[int, int]]]] = {}
@@ -167,7 +179,7 @@ def program_effects(
         if index in wanted:
             held[index] = frame
         while current is not None and all(f in held for f, _ in groups[current][1]):
-            out.append(_measure(current, groups[current], held, clip, reader.fps, thumbs))
+            out.append(_measure(current, groups[current], held, clip, reader.fps, thumbs, stimulus))
             current = next(pending, None)
     while current is not None:
         LOG.warning("%s: setpoint %d has captures past the end of its video", program, current)
@@ -182,19 +194,22 @@ def thumb(source: np.ndarray, output: np.ndarray, shrink: int = 4) -> np.ndarray
 
 
 def _measure(
-    setpoint: int, group: tuple, held: dict, clip: np.ndarray, fps: float, thumbs: dict | None
+    setpoint: int, group: tuple, held: dict, clip: np.ndarray, fps: float, thumbs: dict | None, stimulus: dict
 ) -> dict[str, Any]:
     """One setpoint's effect, its captures released once measured."""
     params, pairs = group
     frames = np.array([f for f, _ in pairs])
     shown = np.array([s for _, s in pairs])
-    run = max(_runs(shown), key=len)
+    runs = _runs(shown)
+    window = motion_span(shown, stimulus, setpoint)
+    run = max(runs, key=len) if window.start is None else next(r for r in runs if window.start in r)
+    motion = window if window.start is None else slice(window.start - run[0], window.stop - run[0])
     taken = [held.pop(int(f)) for f in frames]
     output = np.stack(taken[run[0] : run[-1] + 1])
     source = np.asarray(clip[shown[run]])
-    found = aesthetics.effect(source, output, fps=fps)
+    found = aesthetics.effect(source, output, fps=fps, motion=motion)
     if thumbs is not None:
-        thumbs[int(setpoint)] = thumb(source, output)
+        thumbs[int(setpoint)] = thumb(source[motion], output[motion])
     return {"setpoint": int(setpoint), "params": [int(p) for p in params], **found.as_dict()}
 
 
@@ -345,6 +360,8 @@ def measure(
 
 def stimulus_record(directory: str | Path, stimulus: dict) -> dict:
     """The synthetic clip's own record beside the clip an archive played."""
+    if stimulus.get("family") == "structured-v1":
+        return {k: stimulus[k] for k in ("family", "phases", "stimulus")}
     for path in (
         Path(directory) / f"{stimulus['clip']}.stimulus.json",
         Path(f"{stimulus['source']}.stimulus.json"),
@@ -356,8 +373,12 @@ def stimulus_record(directory: str | Path, stimulus: dict) -> dict:
 
 def entry_of(directory: str | Path, stimulus: dict, settings: list[dict]) -> tuple[str, dict]:
     """The clip kind measured settings belong under in a profile, and their entry there less the settings."""
-    kind, saturation = clip_kind(stimulus_record(directory, stimulus))
-    return kind, {"clip": stimulus["clip"], "saturation": saturation, "summary": summarise(settings)}
+    record = stimulus_record(directory, stimulus)
+    _, saturation = clip_kind(record)
+    entry = {"clip": stimulus["clip"], "saturation": saturation, "summary": summarise(settings)}
+    if "family" in record:
+        entry.update(record, sha256=stimulus["sha256"])
+    return profile_kind(record), entry
 
 
 def write_effects(path: Path, kind: str, entry: dict, settings: list[dict]) -> bool:

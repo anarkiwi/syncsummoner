@@ -198,10 +198,12 @@ def clip_kind(video: VideoFeatures | None, profiles: Mapping[str, ProgramProfile
     sigma: dict[str, list[float]] = {}
     for profile in profiles.values():
         for name, entry in profile.effects.items():
+            if kind is None and "family" in entry:
+                continue
             sigma.setdefault(name, []).append(chroma_sigma(max(entry["saturation"])))
     clips = {name: float(np.median(found)) for name, found in sorted(sigma.items())}
     if not clips:
-        raise ValueError("no profile carries effects; run `probe effects` on its archive")
+        raise ValueError("no default effects; run `probe effects` on its archive or specify --kind")
     source = None
     if video is not None and video.chroma is not None and video.chroma.size:
         source = float(np.sqrt(np.mean(np.square(video.chroma, dtype=np.float64))))

@@ -35,6 +35,7 @@ __all__ = [
     "hold_at",
     "holds",
     "slots",
+    "check_phases",
 ]
 
 
@@ -145,6 +146,20 @@ def slots(
             return out
         out.append(Slot(take=take, start=at, guard=guard, hold=need))
         at, spent = at + guard + need, spent + (guard + need) / fps
+
+
+def check_phases(record: dict, guard: int) -> None:
+    """A structured setting needs a full guard before stillness and enough moving pairs to judge."""
+    from syncsummoner.compose.stimulus import phases
+
+    spec = record["stimulus"]
+    spans = phases(spec["shot_frames"], spec["structured"], spec["phase"])
+    if spans != record.get("phases"):
+        raise SweepError("structured phases disagree with stimulus")
+    if spans["settle"][1] < guard:
+        raise SweepError(f"structured settle needs at least {guard} frames")
+    if spans["reverse"][1] - spans["forward"][0] < len(LEADS) + 4:
+        raise SweepError("structured motion too short to judge follow")
 
 
 def shot_slots(

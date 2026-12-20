@@ -89,24 +89,23 @@ def one_clip(plans: dict[str, dict]) -> Finding:
     return finding("plans.one_clip", exists and not differ, detail, fix)
 
 
-def stimulus_key(clip: str | Path) -> dict | None:
-    """A synthetic clip's stimulus spec, from the key beside it; None for footage."""
-    key = Path(f"{clip}.stimulus.json")
-    return json.loads(key.read_text(encoding="utf-8"))["stimulus"] if key.is_file() else None
-
-
 def shot_aligned(plans: dict[str, dict]) -> Finding:
     """Every plan against a synthetic clip puts its settings on that clip's shots."""
-    keys = {c: stimulus_key(c) for c in {str(p.get("source")) for p in plans.values()}}
-    synthetic = {c: k["shot_frames"] for c, k in keys.items() if k is not None}
-    if not synthetic:
+    from syncsummoner.probe.sweep_cmds import stimulus_record
+
+    keys = {c: stimulus_record(c) for c in {str(p.get("source")) for p in plans.values()}}
+    synthetic = {c: k["stimulus"]["shot_frames"] for c, k in keys.items() if k}
+    off = []
+    for program, plan in plans.items():
+        source = str(plan.get("source"))
+        regions = plan.get("regions") or {}
+        structured = keys[source] if keys[source].get("family") else None
+        if regions.get("structured") != structured or (
+            source in synthetic and regions.get("shot_frames") != synthetic[source]
+        ):
+            off.append(program)
+    if not synthetic and not off:
         return finding("plans.shot_aligned", True, "footage clip")
-    off = [
-        p
-        for p, said in plans.items()
-        if str(said.get("source")) in synthetic
-        and (said.get("regions") or {}).get("shot_frames") != synthetic[str(said["source"])]
-    ]
     shots = ", ".join(f"{Path(c).name} {n}" for c, n in sorted(synthetic.items()))
     return finding(
         "plans.shot_aligned",

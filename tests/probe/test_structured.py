@@ -1,0 +1,87 @@
+"""Structured clips through the CLI, H.264 encoder, real decoder and profile selection."""
+
+# pylint: disable=missing-function-docstring
+
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from syncsummoner import cli
+from syncsummoner.compose import planner, render, session
+from syncsummoner.probe import archive_doctor, decoded, effects, sweep_cmds
+
+
+@pytest.fixture(name="stamp")
+def stamp_fixture(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNCSUMMONER_TIMECODE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setitem(render.SESSION_FORMATS, "1080p30", (320, 180, 30))
+    monkeypatch.setattr(session, "session_frames", lambda *_a, **_kw: (4, 4))
+
+    def make(name, *options):
+        path = tmp_path / f"{name}.mkv"
+        argv = [
+            "--stall",
+            "1",
+            "probe",
+            "timecode",
+            "--synthetic",
+            "4",
+            "--shot-frames",
+            "40",
+            "--structured",
+            "16",
+            "--phase-frames",
+            "4",
+            "--out",
+            str(path),
+        ]
+        return str(path), cli.main([*argv, *options])
+
+    return make
+
+
+def test_paired_clips_decode_and_keep_separate_profiles(stamp, tmp_path, capsys):
+    paths = []
+    profiles = {"p": SimpleNamespace(effects={"bw": {"saturation": [0, 0]}})}
+    entries = profiles["p"].effects
+    for colour in ("bw", "full"):
+        path, status = stamp(colour, "--colour", colour, "--periods", "2")
+        assert status == 0
+        paths.append(path)
+        data = decoded.features(path, workers=1)
+        assert np.array_equal(data.codes, np.arange(-4, 84) % 65536)
+        delta = np.abs(np.diff(data.luma.astype(np.int16), axis=0)).mean(axis=(1, 2))
+        assert min(delta[:3]) > 0 and min(delta[-3:]) > 0
+        body = data.luma[4:84].astype(np.int16)
+        for period in body.reshape(2, 40, *body.shape[1:]):
+            changes = np.abs(np.diff(period, axis=0)).mean(axis=(1, 2))
+            assert changes[19:35].min() > changes[:19].max()
+            assert changes.argmax() == 35
+        assert np.abs(body[:40] - body[40:]).mean() < np.abs(body[20] - body[24]).mean()
+        record = sweep_cmds.stimulus_record(path)
+        plans = {"p": {"source": path, "regions": {"structured": record, "shot_frames": 40}}}
+        assert archive_doctor.shot_aligned(plans).ok
+        key, entry = effects.entry_of(tmp_path, dict(record, clip=path, sha256=decoded.content_key(path)), [])
+        assert entry["phases"]["reverse"] == [28, 36]
+        entries[key] = entry
+        assert planner.clip_kind(None, profiles, key)[0] == key
+        record["stimulus"]["seed"] += 1
+        assert not archive_doctor.shot_aligned(plans).ok
+    assert len(entries) == 3 and planner.clip_kind(None, profiles)[0] == "bw"
+    capsys.readouterr()
+    assert cli.main(["probe", "pair", *paths, "--workers", "1"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["periods"] == 2 and report["clips"]["colour"] == paths[1]
+    assert max(report["luma_mae"].values()) < 2
+    assert cli.main(["probe", "pair", paths[0], paths[0]]) == 1
+
+
+def test_stamp_rejects_partial_or_ambiguous_periods(stamp):
+    for args in (
+        [],
+        ["--colour", "bw", "--periods", "2", "--seconds", "1"],
+        ["--colour", "full", "--seconds", "1"],
+    ):
+        assert stamp("invalid", *args)[1] == 1

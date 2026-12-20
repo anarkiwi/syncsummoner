@@ -114,13 +114,16 @@ class Effect:
         return {**asdict(self), "safe": self.safe}
 
 
-def effect(source: np.ndarray, output: np.ndarray, *, fps: float) -> Effect:
+def effect(source: np.ndarray, output: np.ndarray, *, fps: float, motion: slice = slice(None)) -> Effect:
     """Departure and safety of ``output`` against ``source``, consecutive RGB frames ``(T, H, W, 3)``.
 
     The output is blank when its SI, and static when its TI, falls below the live floor between the
-    source's and quantisation noise alone; its flashes are counted at ``fps``.
+    source's and quantisation noise alone. Flashes cover the whole output at ``fps``; the other
+    measures describe the contiguous moving interval ``motion``.
     """
-    x, y = _unit(source), _unit(output)
+    y = _unit(output)
+    risk = flash_risk(y, fps=fps)
+    x, y = _unit(source[motion]), y[motion]
     structure = float(np.mean((1.0 - ssim(x, y)) / 2.0))
     colour = float(np.mean(delta_e(x, y)))
     lx, ly = _luma(x), _luma(y)
@@ -129,7 +132,6 @@ def effect(source: np.ndarray, output: np.ndarray, *, fps: float) -> Effect:
         ti = [float(np.mean([temporal_information(a, b) for a, b in pairwise(f)])) for f in (lx, ly)]
     else:
         ti = [float("nan"), float("nan")]
-    risk = flash_risk(y, fps=fps)
     return Effect(
         frames=int(x.shape[0]),
         structure=structure,

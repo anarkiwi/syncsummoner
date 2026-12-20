@@ -14,7 +14,8 @@ import shutil
 import subprocess
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import chain
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -186,7 +187,14 @@ def _encode_timecoded(
         total = int(round((seconds or 0.0) * config.fps))
         if total <= 0:
             raise ValueError("a stimulus has no length of its own: give seconds")
-        numbered = zip(range(-lead, total + tail), source.frames(-lead, lead + total + tail))
+        if source.structured:
+            if total % source.shot_frames:
+                raise ValueError("structured clip requires whole shots, use --periods")
+            moving = replace(source, structured=0, phase=0)
+            frames = chain(moving.frames(-lead, lead), source.frames(0, total), moving.frames(total, tail))
+        else:
+            frames = source.frames(-lead, lead + total + tail)
+        numbered = zip(range(-lead, total + tail), frames)
     else:
         total, frames = source_stream(source, config, seconds=seconds, start=start)
         numbered = _numbered(frames, lead, tail)
@@ -205,6 +213,11 @@ def _encode_timecoded(
         str(config.fps),
         "-i",
         "pipe:0",
+        *(
+            ["-vf", "scale=out_color_matrix=bt709", "-colorspace", "bt709"]
+            if isinstance(source, Stimulus) and source.structured
+            else []
+        ),
         *TIMECODE_X264,
         "-metadata",
         f"{TIMECODE_TAG}={key}",

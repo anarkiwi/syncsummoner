@@ -255,3 +255,21 @@ def test_the_command_writes_effects_into_the_profile_by_clip_colour(tmp_path, mo
 def test_a_footage_archive_without_a_stimulus_record_cannot_be_classed(tmp_path):
     with pytest.raises(FileNotFoundError, match="synthetic clip"):
         fx.stimulus_record(tmp_path, {"clip": "c.mkv", "source": str(tmp_path / "c.mkv")})
+
+
+def test_structured_static_uses_motion_but_flashes_include_the_still_interval():
+    from syncsummoner.compose.stimulus import phases
+
+    clip = picture(68)
+    rows = [FrameRow(i, "p", (0,) * 12, 0, shown=35 + i) for i in range(32)]
+    reader = Reader(rows, len(rows))
+    reader.meta["stimulus"].update(family="structured-v1", lead=3, phases=phases(32, 4, 10))
+    captures = clip[35:67].copy()
+    captures[:14:2] = 0
+    captures[1:14:2] = 255
+    captures[14:22] = captures[14]
+    found = fx.program_effects(Archive(reader), "p", clip, stream=captures)[0]
+    assert found["frames"] == 8 and found["static"] and found["flashing"]
+    del reader.rows[16]
+    with pytest.raises(ValueError, match="motion window"):
+        fx.program_effects(Archive(reader), "p", clip, stream=captures)

@@ -869,7 +869,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     add("--change-bars", type=float, help="mean bars between effect changes (default: a phrase)")
     add("--quicken", type=float, default=0.0, help="-1 to 1: how far the drive speeds effect changes")
     add("--passes", type=int, help="most programs to use, one capture each (default: all)")
-    add("--kind", choices=("auto", "bw", "colour"), default="auto", help="clip the effects were measured on")
+    add("--kind", default="auto", help="auto, bw, colour or an explicit probe effects key")
     add("--format", help="session format the score is written for, e.g. 1080p30")
     add("-o", "--output", default="score.yaml")
     compose.set_defaults(func=_compose_cmd)
