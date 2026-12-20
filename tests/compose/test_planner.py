@@ -308,3 +308,32 @@ def test_a_curve_out_of_range_is_refused(kwargs):
 def test_describe_summarizes_the_score():
     score = Score(layers=[Layer("a", 0, [_setting(0.0, [0] * 12)])])
     assert P.describe(score) == {"programs": ["a"], "gestures": {SETTING: 1}, "sections": []}
+
+
+def test_assignment_matches_exhaustive_cost_and_tie_order():
+    from itertools import product
+
+    rng = np.random.default_rng(34)
+    paths = np.array([p for p in product(range(3), repeat=5) if np.all(np.diff(p))])
+    for cost in rng.integers(0, 4, (20, 5, 3)):
+        totals = cost[np.arange(5), paths].sum(axis=1)
+        expected = min(paths[totals == totals.min()], key=lambda p: tuple(p[::-1]))
+        np.testing.assert_array_equal(P.assign(cost), expected)
+
+
+def test_additional_axes_resolve_equal_intensities_and_survive_serialization(audio):
+    profiles = _profiles(("a", "b"), ("bw",))
+    for name, profile in profiles.items():
+        for s in profile.effects["bw"]["settings"]:
+            s.update(intensity=0.3, colour=float(name == "b"), structure=float(name == "a"))
+    features = Features(audio=audio, video=None)
+    bars = len(P.bar_edges(audio.downbeats, audio.duration)) - 1
+    curve = P.Curve(passes=1)
+    targets = {"colour": [1.0] * bars, "structure": [0.0] * bars}
+    assert P.search(profiles, features, curve=curve).layers[0].program == "a"
+    score = P.search(profiles, features, curve=curve, targets=targets)
+    assert score.layers[0].program == "b"
+    assert Score.from_yaml(score.to_yaml()).meta["targets"] == targets
+    for key, values in [("colour", [0]), ("structure", [np.nan] * bars), ("intensity", []), ("missing", [])]:
+        with pytest.raises(ValueError, match=key):
+            P.search(profiles, features, targets={key: values})
