@@ -1,0 +1,49 @@
+program,setting,slot,control,expected_inactive,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12
+Isotherm,0,1,Posterize,False,320,448,116,668,212,160,1023,0,0,0,0,667
+Isotherm,1,1,Posterize,False,832,448,116,668,212,160,1023,0,0,0,0,667
+Isotherm,2,7,Palette A,False,832,448,188,321,595,544,1023,0,1023,0,0,521
+Isotherm,3,7,Palette A,False,832,448,188,321,595,544,0,0,1023,0,0,521
+Isotherm,4,3,Smoothing,False,704,320,236,15,860,96,0,0,1023,1023,1023,337
+Isotherm,5,3,Smoothing,False,704,320,880,15,860,96,0,0,1023,1023,1023,337
+Isotherm,6,6,Contour Wid,True,320,704,156,170,819,672,1023,1023,1023,1023,0,185
+Isotherm,7,6,Contour Wid,True,320,704,156,170,819,700,1023,1023,1023,1023,0,185
+Passthru,0,1,Null 1,True,512,512,512,512,512,512,0,0,0,0,0,1023
+Passthru,1,1,Null 1,True,0,512,512,512,512,512,0,0,0,0,0,1023
+Passthru,2,2,Null 2,True,512,512,512,512,512,512,0,0,0,0,0,1023
+Passthru,3,2,Null 2,True,512,1023,512,512,512,512,0,0,0,0,0,1023
+Passthru,4,3,Null 3,True,512,512,512,512,512,512,0,0,0,0,0,1023
+Passthru,5,3,Null 3,True,512,512,0,512,512,512,0,0,0,0,0,1023
+Passthru,6,12,Null 12,True,512,512,512,512,512,512,0,0,0,0,0,1023
+Passthru,7,12,Null 12,True,512,512,512,512,512,512,0,0,0,0,0,0
+Pinwheel,0,1,Hue,False,456,504,301,363,960,981,0,0,0,0,0,586
+Pinwheel,1,1,Hue,False,712,504,301,363,960,981,0,0,0,0,0,586
+Pinwheel,2,5,Posterize,False,145,204,581,689,626,797,0,1023,1023,1023,0,93
+Pinwheel,3,5,Posterize,False,145,204,581,689,128,797,0,1023,1023,1023,0,93
+Pinwheel,4,7,Colorize,False,1023,780,467,81,169,139,1023,0,0,0,0,978
+Pinwheel,5,7,Colorize,False,1023,780,467,81,169,139,0,0,0,0,0,978
+Pinwheel,6,8,Luma Invert,False,407,366,894,385,580,943,0,0,1023,0,0,916
+Pinwheel,7,8,Luma Invert,False,407,366,894,385,580,943,0,1023,1023,0,0,916
+YUV Phaser,0,1,Y Phase,False,38,349,146,1002,232,594,0,0,0,1023,0,853
+YUV Phaser,1,1,Y Phase,False,550,349,146,1002,232,594,0,0,0,1023,0,853
+YUV Phaser,2,5,U Displace,False,121,459,705,768,364,552,0,0,1023,1023,0,651
+YUV Phaser,3,5,U Displace,False,121,459,705,768,0,552,0,0,1023,1023,0,651
+YUV Phaser,4,9,V Flip,False,407,366,894,384,580,943,0,0,1023,0,0,916
+YUV Phaser,5,9,V Flip,False,407,366,894,384,580,943,0,0,0,0,0,916
+YUV Phaser,6,4,Y Displace,False,529,937,108,721,897,268,1023,0,0,1023,0,717
+YUV Phaser,7,4,Y Displace,False,529,937,108,0,897,268,1023,0,0,1023,0,717
+czartroniks/Feedback,0,12,Feedback,False,583,105,99,476,352,256,0,1023,1023,1023,0,580
+czartroniks/Feedback,1,12,Feedback,False,583,105,99,476,352,256,0,1023,1023,1023,0,760
+czartroniks/Feedback,2,1,Zoom,False,915,38,724,119,423,782,1023,1023,0,0,1023,626
+czartroniks/Feedback,3,1,Zoom,False,330,38,724,119,423,782,1023,1023,0,0,1023,626
+czartroniks/Feedback,4,2,Rotate,False,412,338,894,183,514,807,0,0,1023,0,1023,798
+czartroniks/Feedback,5,2,Rotate,False,412,560,894,183,514,807,0,0,1023,0,1023,798
+czartroniks/Feedback,6,6,Blend,True,745,394,524,234,660,31,0,0,0,1023,1023,575
+czartroniks/Feedback,7,6,Blend,True,745,394,524,234,660,192,0,0,0,1023,1023,575
+teletect/Teletect PixSort,0,9,History,False,798,622,692,914,124,94,1023,1023,1023,1023,0,837
+teletect/Teletect PixSort,1,9,History,False,798,622,692,914,124,94,1023,1023,0,1023,0,837
+teletect/Teletect PixSort,2,1,Threshold,False,340,407,119,668,212,167,1023,0,0,0,0,666
+teletect/Teletect PixSort,3,1,Threshold,False,650,407,119,668,212,167,1023,0,0,0,0,666
+teletect/Teletect PixSort,4,4,Strand Length,False,859,227,477,604,881,142,0,1023,1023,0,0,1014
+teletect/Teletect PixSort,5,4,Strand Length,False,859,227,477,960,881,142,0,1023,1023,0,0,1014
+teletect/Teletect PixSort,6,10,Direction,False,755,954,899,449,81,155,1023,0,1023,0,1023,482
+teletect/Teletect PixSort,7,10,Direction,False,755,954,899,449,81,155,1023,0,1023,1023,1023,482

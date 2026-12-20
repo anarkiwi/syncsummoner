@@ -18,6 +18,8 @@ information by default.
 
 ## Structured stimulus pilot
 
+Read the [six-program hardware results](pilot/results.md) before scheduling a library capture.
+
 Keep E2 as the baseline. Its one-texture design gives each setting a
 different motion history. The optional `structured-v1` chart repeats one
 trajectory per setting. It combines overlapping silhouettes, a ramp, flat
