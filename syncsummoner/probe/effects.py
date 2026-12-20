@@ -360,8 +360,11 @@ def measure(
 
 def stimulus_record(directory: str | Path, stimulus: dict) -> dict:
     """The synthetic clip's own record beside the clip an archive played."""
-    if stimulus.get("family") == "structured-v1":
-        return {k: stimulus[k] for k in ("family", "phases", "stimulus")}
+    if stimulus.get("family") in ("structured-v1", "fixed-v1"):
+        record = {k: stimulus[k] for k in ("family", "stimulus")}
+        if stimulus["family"] == "structured-v1":
+            record["phases"] = stimulus["phases"]
+        return record
     for path in (
         Path(directory) / f"{stimulus['clip']}.stimulus.json",
         Path(f"{stimulus['source']}.stimulus.json"),

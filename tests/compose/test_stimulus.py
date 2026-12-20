@@ -178,3 +178,17 @@ def test_structured_chart_colour_pair_preserves_luma():
         assert np.all(grey == grey[..., :1]) and np.any(colour != colour[..., :1])
         luma = colour @ np.array([stimulus.KR, 1 - stimulus.KR - stimulus.KB, stimulus.KB])
         assert np.max(np.abs(luma - grey[..., 0])) <= 1
+
+
+@pytest.mark.parametrize("shot", [0, 8])
+def test_fixed_shot_repeats_exact_legacy_frames_and_motion(shot):
+    options = {"seed": 4, "shot_frames": 45, "coverage": Coverage().full_colour(), **SMALL}
+    original = Stimulus(**options)
+    fixed = Stimulus(**options, repeat_shot=shot)
+    assert "repeat_shot" not in original.key()["stimulus"]
+    assert fixed.shot(1) == original.shot(shot)
+    for i in (0, 17, 44):
+        np.testing.assert_array_equal(fixed.frame(45 + i), original.frame(45 * shot + i))
+        np.testing.assert_array_equal(fixed.flow(i), original.flow(45 * shot + i))
+    with pytest.raises(ValueError, match="repeat-shot"):
+        Stimulus(**options, repeat_shot=-1)

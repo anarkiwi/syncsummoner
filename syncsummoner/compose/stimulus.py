@@ -177,22 +177,35 @@ class Stimulus:
 
     structured: int = 0
     phase: int = 0
+    repeat_shot: int | None = None
 
     def __post_init__(self) -> None:
+        if self.repeat_shot is not None and (
+            self.repeat_shot < 0 or self.structured or self.phase or self.shot_frames < 1
+        ):
+            raise ValueError(
+                "repeat-shot needs a nonnegative shot index, positive length and no chart phases"
+            )
         if self.structured or self.phase:
             phases(self.shot_frames, self.structured, self.phase)
 
     def key(self) -> dict:
         """Everything a frame depends on, JSON-ready."""
         spec = asdict(self)
+        if self.repeat_shot is None:
+            del spec["repeat_shot"]
         if self.structured:
             spans = phases(self.shot_frames, self.structured, self.phase)
             return {"stimulus": spec, "family": "structured-v1", "phases": spans}
         del spec["structured"], spec["phase"]
+        if self.repeat_shot is not None:
+            return {"stimulus": spec, "family": "fixed-v1"}
         return {"stimulus": spec}
 
     def shot(self, k: int) -> Shot:
         """Shot ``k``'s parameters; any integer ``k``, negative ones for a lead-in."""
+        if self.repeat_shot is not None:
+            k = self.repeat_shot
         u, cov = _sobol(self.seed, k), self.coverage
         speed, angle = _log_span(cov.speed, u[0]), 2 * math.pi * u[1]
         return Shot(

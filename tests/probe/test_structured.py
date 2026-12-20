@@ -11,6 +11,7 @@ import pytest
 from syncsummoner import cli
 from syncsummoner.compose import planner, render, session
 from syncsummoner.probe import archive_doctor, decoded, effects, sweep_cmds
+from syncsummoner.probe.sweep_cmds import _region_source, _structured
 
 
 @pytest.fixture(name="stamp")
@@ -19,7 +20,7 @@ def stamp_fixture(tmp_path, monkeypatch):
     monkeypatch.setitem(render.SESSION_FORMATS, "1080p30", (320, 180, 30))
     monkeypatch.setattr(session, "session_frames", lambda *_a, **_kw: (4, 4))
 
-    def make(name, *options):
+    def make(name, *options, fixed=False):
         path = tmp_path / f"{name}.mkv"
         argv = [
             "--stall",
@@ -30,10 +31,7 @@ def stamp_fixture(tmp_path, monkeypatch):
             "4",
             "--shot-frames",
             "40",
-            "--structured",
-            "16",
-            "--phase-frames",
-            "4",
+            *([] if fixed else ["--structured", "16", "--phase-frames", "4"]),
             "--out",
             str(path),
         ]
@@ -85,3 +83,36 @@ def test_stamp_rejects_partial_or_ambiguous_periods(stamp):
         ["--colour", "full", "--seconds", "1"],
     ):
         assert stamp("invalid", *args)[1] == 1
+
+
+def test_fixed_shot_plan_identity_and_moving_padding(stamp, tmp_path, capsys):
+    paths = []
+    for colour in ("bw", "full"):
+        path, status = stamp(colour, "--repeat-shot", "8", "--colour", colour, "--periods", "2", fixed=True)
+        assert status == 0
+        paths.append(path)
+        data = decoded.features(path, workers=1)
+        assert np.array_equal(data.codes, np.arange(-4, 84) % 65536)
+        delta = np.abs(np.diff(data.luma.astype(np.int16), axis=0)).mean(axis=(1, 2))
+        assert min(delta[:3]) > 0 and min(delta[-3:]) > 0
+        body = data.luma[4:84].astype(np.int16)
+        assert np.abs(body[:40] - body[40:]).mean() < np.abs(np.diff(body[:40], axis=0)).mean()
+        args = SimpleNamespace(source=path, audio=None)
+        config = render.RenderConfig.for_format("1080p30")
+        frames, shot, _, _, guard, record = _region_source(args, config, 2)
+        assert (frames, shot, guard) == (80, 40, 15)
+        assert record["family"] == "fixed-v1" and record["stimulus"]["repeat_shot"] == 8
+        said = {"source": path, "regions": {"structured": record, "shot_frames": shot}}
+        assert archive_doctor.shot_aligned({"p": said}).ok
+        assert _structured(said) == record
+        key, entry = effects.entry_of(tmp_path, dict(record, clip=path, sha256=decoded.content_key(path)), [])
+        assert key.startswith("fixed-v1-") and "phases" not in entry
+        record["stimulus"]["repeat_shot"] += 1
+        assert not archive_doctor.shot_aligned({"p": said}).ok
+        assert effects.profile_kind(record) != key
+    capsys.readouterr()
+    assert cli.main(["probe", "pair", *paths, "--workers", "1"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["periods"] == 2 and set(report["luma_mae"]) == {"shot"}
+    for opts in (["--phase-frames", "4"], ["--seconds", "1"]):
+        assert stamp("invalid", "--repeat-shot", "0", "--colour", "full", *opts, fixed=True)[1] == 1

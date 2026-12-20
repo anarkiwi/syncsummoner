@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 
-from syncsummoner.aesthetics.temporal import frame_change, temporal_changes
+from syncsummoner.aesthetics.temporal import frame_change, multiscale_changes, temporal_changes
 
 
 @pytest.mark.parametrize("span", [1, 3, 8, 12])
@@ -36,3 +36,66 @@ def test_bad_inputs():
         temporal_changes(x, x, backend="unknown")
     with pytest.raises(ValueError):
         frame_change(x, 0)
+
+
+@pytest.mark.parametrize("backend", ["cpu", "cuda"])
+@pytest.mark.parametrize("batch", [1, 5, 32])
+def test_multiscale_respects_entire_interval_and_reset_side(backend, batch):
+    if backend == "cuda":
+        xp = pytest.importorskip("cupy")
+        if not xp.is_available():
+            pytest.skip("no CUDA device")
+    x, y = np.random.default_rng(12).integers(256, size=(2, 23, 2, 7, 10), dtype=np.uint8)
+    x, y = x[..., ::-1], y[..., ::-1]
+    spans = (4, 1, 11, 4, 23)
+    valid, breaks = np.ones(len(x), bool), np.zeros(len(x), bool)
+    valid[5] = False
+    breaks[[0, 9]] = True
+    result = multiscale_changes(x, y, spans=spans, valid=valid, breaks=breaks, batch=batch, backend=backend)
+    assert result.dtype == np.float64
+    expected = np.full((len(x), len(spans), 3, 2), np.nan)
+    for col, span in enumerate(spans):
+        for i in range(span, len(x)):
+            j = i - span
+            if valid[j : i + 1].all() and not breaks[j + 1 : i + 1].any():
+                dx = x[i].astype(float) - x[j]
+                dy = y[i].astype(float) - y[j]
+                expected[i, col] = np.abs([dx, dy, dy - dx]).mean(axis=(2, 3))
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"spans": ()}, {"spans": (0,)}, {"batch": 0}, {"valid": [True]}, {"breaks": [[False]]}]
+)
+def test_invalid_history_arguments(kwargs):
+    x = np.zeros((3, 1, 2, 3), dtype=np.uint8)
+    with pytest.raises(ValueError):
+        multiscale_changes(x, x, **kwargs)
+
+
+def test_empty_recording_has_correct_axes():
+    x = np.empty((0, 3, 2, 1), dtype=np.uint8)
+    assert multiscale_changes(x, x).shape == (0, 6, 3, 3)
+
+
+@pytest.mark.parametrize("start", [2, 100])
+def test_upload_plan_never_transfers_an_unused_frame_or_a_duplicate(start):
+    from syncsummoner.aesthetics.temporal import _batch_pairs
+
+    spans = (1, 2, 100)
+    frames = np.arange(start + 4)
+    rows, cols, take, pairs = _batch_pairs(start, len(frames), spans)
+    required = [(i, i - s) for i in range(start, len(frames)) for s in spans if s <= i]
+    np.testing.assert_array_equal(frames[take], np.unique(required))
+    np.testing.assert_array_equal(frames[take][pairs], required)
+    np.testing.assert_array_equal(rows + start, np.asarray(required)[:, 0])
+    np.testing.assert_array_equal(np.asarray(spans)[cols], np.subtract(*np.asarray(required).T))
+
+
+def test_explicit_cuda_request_needs_the_extra(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "cupy", None)
+    x = np.zeros((2, 1, 2, 2), np.uint8)
+    with pytest.raises(RuntimeError, match="gpu extra"):
+        multiscale_changes(x, x, backend="cuda")
