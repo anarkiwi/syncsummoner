@@ -93,3 +93,66 @@ History scored 1.127 bits, short mixture 1.024 and full mixture 1.025.
 On the 32 cuts alone, knowing source change reduced history's 2.912 to
 0.364. On 575 scored landing frames the control expert scored 3.033
 against 3.625 for source alone. Keep cuts and writes separate in reports.
+
+## Adaptive prediction
+
+Repeat the same splits with [adaptive weights](../temporal.md#adaptive-expert-weights).
+Both short variants leave out the multiscale expert. Lower mean bits per
+one-frame transition indicate better predictions.
+
+| Test | Short mixture | Full mixture | Short switching | Full switching |
+| --- | ---: | ---: | ---: | ---: |
+| Chart seed 5 | 1.666 | 1.602 | 1.595 | 1.508 |
+| Film | 2.187 | 2.088 | 2.167 | 2.057 |
+| YUV Amplifier E2 | 2.216 | 2.216 | 2.091 | 2.087 |
+| Feedback seed 6 | 1.024 | 1.025 | 0.989 | 0.994 |
+
+Full switching improved four of five film folds and two of five chart
+folds. Pinwheel accounts for most of the chart gain. On YUV Amplifier's
+632 landing frames, switching reduced the full mixture's 3.760 to 3.445
+bits. Short switching scored 3.450. On this continuous take most of the
+benefit comes from adapting weights. On Feedback seed 6, the shorter
+switching predictor even has a small advantage over full switching.
+
+## Independent Feedback reloads on film
+
+Load Feedback twice, returning to Passthru between takes. Each take plays
+two identical passes over settings 0–5 from [the pilot](settings.csv).
+Omit the pair that previously triggered flash flags. Each setting gets
+45 frames from each original excerpt in order, near-monochrome then colour.
+Use the last 31 frames of each for intensity, matching the pilot's window
+length. The pilot interleaved synthetic exposures and changed order between
+passes. This comparison cannot separate those differences from reload effects.
+
+Both loads passed take doctor and attribution on firmware 1.0.2 at 1080p30.
+Each had 1,080 valid body frames, 58 on-time writes, no readback disagreement
+and an unattributed run outside the body. Doctor matched the original
+Passthru baseline afterwards.
+
+Mean absolute intensity rank difference across six settings, divided by
+five. Include all complete exposures here to reveal failures.
+
+| Comparison | Near-monochrome | Colour |
+| --- | ---: | ---: |
+| Original pilot passes, restricted to settings 0–5 | 0.467 | 0.000 |
+| Load A, first vs second pass | 0.333 | 0.333 |
+| Load B, first vs second pass | 0.067 | 0.133 |
+| Across loads, first passes | 0.333 | 0.267 |
+| Across loads, second passes | 0.000 | 0.000 |
+
+Three of 48 exposures screened static, all in load A's first pass.
+They were setting 2 on colour and setting 3 on both excerpts. All three
+had intensity near 0.44, compared with about 0.26 for those same windows
+on the next pass. Across loads the second passes differed by less than
+0.001 mean absolute intensity on each excerpt. A reload alone does not
+ensure repeatability. Retain static flags and explicitly compare a repeated
+pass before trusting a high intensity rank. Two loads are too few to
+establish a required warm-up duration or attribute the effect to firmware.
+
+Train on the four other programs as in the pilot film fold. Across both
+continuous takes, including settling and static windows, full switching
+scored 2.051 against 2.140 for the full mixture on 2,158 transitions.
+Short switching scored 2.049. Resetting at each excerpt left 2,112
+transitions and gave 2.066, 2.080 and 2.054 respectively. These evaluations
+reuse the original scenes. A predictable static interval can lower surprise
+while failing the picture check. Keep prediction separate from acceptance.

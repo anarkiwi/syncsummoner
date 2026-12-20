@@ -144,3 +144,17 @@ Check coverage before interpreting those descriptive comparisons.
 
 See the [hardware evaluation](pilot/temporal.md). Musical preference still
 requires blinded paired renders before changing planning weights.
+
+## Adaptive expert weights
+
+The same report includes `switching` at each lag and `short_switching`
+for the one-frame target. Each uses the same experts and training counts
+as its corresponding mixture. Before eligible event t, starting at zero,
+the adaptive predictor retains t/(t+1) of the previous posterior and
+distributes the remaining mass uniformly over experts. This lets an expert
+recover after a long stretch of poor predictions. Gaps restart t. The
+share decreases over time, so a very late switch may take longer to track.
+
+When audio is supplied, compare `switching_audio` with `audio` on the same
+beat grid. Neither report changes planner weights. See the
+[hardware comparison](pilot/temporal.md#adaptive-prediction).

@@ -2,10 +2,12 @@
 
 # pylint: disable=missing-function-docstring
 
+from itertools import product
+
 import numpy as np
 import pytest
 
-from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits
+from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits, switching_bits
 
 
 def test_suffix_counts_back_off_to_kt_and_never_learn_the_test():
@@ -125,3 +127,35 @@ def test_bayesian_mixture_scores_before_observation_and_resets():
     bits = mixture_bits(models)
     np.testing.assert_allclose(2**-bits, [0.5, 0.375, np.nan, 0.5])
     assert bits[:2].sum() <= min(x[:2].sum() for x in models.values()) + 1
+
+
+def test_switching_prefix_likelihood_sums_over_all_expert_paths():
+    likelihood = np.array([[0.1, 0.8, 0.2], [0.7, 0.3, 0.5], [0.4, 0.1, 0.9], [0.2, 0.6, 0.3]])
+    models = {str(i): -np.log2(column) for i, column in enumerate(likelihood.T)}
+    experts = len(models)
+    evidence = []
+    for length in range(1, len(likelihood) + 1):
+        total = 0.0
+        for path in product(range(experts), repeat=length):
+            prior = 1 / experts
+            for t in range(1, length):
+                prior *= (t * (path[t] == path[t - 1]) + 1 / experts) / (t + 1)
+            total += prior * np.prod(likelihood[np.arange(length), path])
+        evidence.append(total)
+    np.testing.assert_allclose(np.cumsum(switching_bits(models)), -np.log2(evidence))
+
+
+def test_switching_resets_both_prior_and_age_when_one_expert_is_missing():
+    models = {"a": -np.log2([0.9, 0.9, np.nan, 0.9, 0.9]), "b": -np.log2(np.full(5, 0.1))}
+    bits = switching_bits(models)
+    np.testing.assert_allclose(2**-bits, [0.5, 0.66, np.nan, 0.5, 0.66])
+
+
+def test_switching_tracks_a_regime_change_before_the_fixed_mixture_recovers():
+    first = np.repeat([0.9, 0.1], 16)
+    models = {"a": -np.log2(first), "b": -np.log2(1 - first)}
+    adaptive = switching_bits(models)
+    fixed = mixture_bits(models)
+    assert adaptive[16] > adaptive[15]
+    assert adaptive[-1] < fixed[-1]
+    assert adaptive.sum() < fixed.sum()

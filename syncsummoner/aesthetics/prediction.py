@@ -170,3 +170,31 @@ def mixture_bits(models: dict[str, np.ndarray]) -> np.ndarray:
         total = (np.log(len(models)) - logsumexp(logp, axis=0)) / np.log(2)
         result[start:stop] = np.diff(total, prepend=0.0)
     return result
+
+
+def switching_bits(models: dict[str, np.ndarray]) -> np.ndarray:
+    """Predict with a decaying share of uniform expert mass, restarting at every gap.
+
+    Before event t (zero based), retain t/(t+1) of the previous posterior.
+    Subtracting each row's best score keeps likelihoods representable even
+    when every expert assigns a very small probability to the observation.
+    """
+    bits = np.column_stack(list(models.values()))
+    result = np.full(len(bits), np.nan)
+    at = np.flatnonzero(np.isfinite(bits).all(axis=1))
+    scores = bits[at]
+    best = scores.min(axis=1)
+    likelihood = np.exp2(best[:, None] - scores)
+    posterior = np.zeros(bits.shape[1])
+    previous = -2
+    age = 0
+    for row, index in enumerate(at):
+        age = age + 1 if index == previous + 1 else 0
+        posterior *= age
+        posterior += 1 / posterior.size
+        posterior *= likelihood[row]
+        mass = posterior.sum()
+        result[index] = best[row] - np.log2(mass / (age + 1))
+        posterior /= mass
+        previous = index
+    return result
