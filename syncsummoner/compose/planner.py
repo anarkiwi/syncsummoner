@@ -7,10 +7,11 @@ on downbeats (:func:`changes`), each run of bars on the program whose settings m
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
+from scipy.spatial.distance import cdist
 from scipy.stats import rankdata
 
 from syncsummoner.device.profile import ProgramProfile
@@ -47,7 +48,7 @@ class Curve:
 
     Attributes:
         follow: weight of the source's motion against the track's onsets in each bar's drive, 0 to 1.
-        low: quantile of the safe measured intensities the least driven bar gets.
+        low: intensity quantile for the least driven bar.
         high: quantile the most driven bar gets; ``(0, 1)`` spans the subtlest to the most exaggerated.
         bars: mean bars between effect changes; ``None`` for the track's phrase.
         quicken: -1 to 1, how far the drive speeds changes where it is high; 0 a steady grid.
@@ -85,13 +86,22 @@ class Palette:
     intensity: np.ndarray
     quantile: np.ndarray
 
+    axes: dict[str, np.ndarray] = field(default_factory=dict)
+
+    def match(self, targets: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Closest settings and their summed absolute rank errors per bar, first on ties."""
+        settings = np.column_stack([self.quantile, *self.axes.values()])
+        distances = cdist(np.asarray(targets).reshape(len(targets), -1), settings, metric="cityblock")
+        picks = distances.argmin(axis=1)
+        return picks, distances[np.arange(len(picks)), picks]
+
     def nearest(self, targets: np.ndarray) -> np.ndarray:
-        """Index of the setting whose quantile is nearest each target, the first on a tie."""
-        return np.argmin(np.abs(self.quantile[None, :] - np.asarray(targets)[:, None]), axis=1)
+        """Index of the setting nearest each target."""
+        return self.match(targets)[0]
 
     def cost(self, targets: np.ndarray) -> float:
-        """Total distance, in quantile, from each target to its nearest setting."""
-        return float(np.abs(self.quantile[self.nearest(targets)] - targets).sum())
+        """Total distance from each target to its nearest setting."""
+        return float(self.match(targets)[1].sum())
 
 
 def ranks(values: Sequence[float] | np.ndarray) -> np.ndarray:
@@ -147,15 +157,19 @@ def _route(cost: np.ndarray) -> tuple[float, np.ndarray]:
     runs, programs = cost.shape
     if programs == 1:
         return float(cost.sum()), np.zeros(runs, np.int64)
-    barred = np.where(np.eye(programs, dtype=bool), np.inf, 0.0)
     total, back = cost[0].copy(), []
     for row in cost[1:]:
-        step = total[:, None] + barred
-        back.append(np.argmin(step, axis=0))
-        total = step.min(axis=0) + row
+        best = int(total.argmin())
+        minimum = total[best]
+        total[best] = np.inf
+        second = int(total.argmin())
+        back.append((best, second))
+        current = row + minimum
+        current[best] = row[best] + total[second]
+        total = current
     path = [int(np.argmin(total))]
-    for came in reversed(back):
-        path.append(int(came[path[-1]]))
+    for best, second in reversed(back):
+        path.append(second if path[-1] == best else best)
     return float(total.min()), np.asarray(path[::-1], np.int64)
 
 
@@ -202,7 +216,7 @@ def clip_kind(video: VideoFeatures | None, profiles: Mapping[str, ProgramProfile
     return min(clips, key=lambda name: (abs(clips[name] - source), name)), source, clips
 
 
-def palettes(profiles: Mapping[str, ProgramProfile], kind: str) -> list[Palette]:
+def palettes(profiles: Mapping[str, ProgramProfile], kind: str, axes: Sequence[str] = ()) -> list[Palette]:
     """Every program's safe settings measured on the ``kind`` clip, quantiles taken over them all."""
     found = []
     for name in sorted(profiles):
@@ -213,7 +227,12 @@ def palettes(profiles: Mapping[str, ProgramProfile], kind: str) -> list[Palette]
         found.append((name, settings))
     if not found:
         raise ValueError(f"no program has a safe setting measured on the {kind} clip")
-    pooled = ranks([s["intensity"] for _, settings in found for s in settings])
+    pooled = {}
+    for axis in ("intensity", *axes):
+        values = np.asarray([s.get(axis) for _, settings in found for s in settings], dtype=np.float64)
+        if values.ndim != 1 or not np.isfinite(values).all():
+            raise ValueError(f"need a finite {axis} measurement for every safe setting")
+        pooled[axis] = ranks(values)
     out, at = [], 0
     for name, settings in found:
         out.append(
@@ -222,7 +241,8 @@ def palettes(profiles: Mapping[str, ProgramProfile], kind: str) -> list[Palette]
                 params=np.array([s["params"] for s in settings], np.int64),
                 setpoints=np.array([s["setpoint"] for s in settings], np.int64),
                 intensity=np.array([s["intensity"] for s in settings], np.float64),
-                quantile=pooled[at : at + len(settings)],
+                quantile=pooled["intensity"][at : at + len(settings)],
+                axes={axis: pooled[axis][at : at + len(settings)] for axis in axes},
             )
         )
         at += len(settings)
@@ -270,12 +290,14 @@ def search(
     curve: Curve | None = None,
     fps: float = 60.0,
     seed: int = 0,
+    targets: Mapping[str, Sequence[float]] | None = None,
 ) -> Score:
     """A score of measured settings, one a bar, its program changing on the curve's downbeats.
 
     Each run of bars goes to a program by :func:`assign`, costed by each bar's distance to that program's
     nearest safe setting, which the bar then plays. A run's first setting is written from when its program
-    last left the screen, unseen, so it has settled by the cut.
+    last left the screen, unseen, so it has settled by the cut. Optional targets add one quantile
+    per bar for each named measurement alongside the intensity curve.
     """
     curve = curve or Curve()
     audio = features.audio
@@ -289,19 +311,27 @@ def search(
         "unmeasured" if source is None else f"{source:.4f}",
         ", ".join(f"{name} {value:.4f}" for name, value in clips.items()),
     )
-    found = palettes(profiles, kind)
+    axes = {key: np.asarray(values, dtype=float) for key, values in (targets or {}).items()}
+    if "intensity" in axes:
+        raise ValueError("use the curve for intensity")
+    found = palettes(profiles, kind, tuple(axes))
     edges = bar_edges(audio.downbeats, duration)
     level = drive(features, edges, curve.follow)
     target = curve.low + (curve.high - curve.low) * level
-    runs = np.split(
-        np.arange(level.size), changes(level, float(curve.bars or audio.phrase_bars), curve.quicken)[1:]
-    )
-    chosen = assign(np.array([[p.cost(target[run]) for p in found] for run in runs]), curve.passes)
+    starts = changes(level, float(curve.bars or audio.phrase_bars), curve.quicken)
+    runs = np.split(np.arange(level.size), starts[1:])
+    for axis, values in axes.items():
+        if values.shape != target.shape or not np.all((values >= 0) & (values <= 1)):
+            raise ValueError(f"{axis} needs one quantile in [0, 1] per bar")
+    goals = np.column_stack([target, *axes.values()])
+    selections, errors = zip(*(p.match(goals) for p in found))
+    costs = np.add.reduceat(np.asarray(errors), starts, axis=1).T
+    chosen = assign(costs, curve.passes)
     layers: dict[str, list[GestureInstance]] = {}
     cuts, left, held, shown = [], {}, {}, np.zeros(level.size)
     for run, index in track(list(zip(runs, chosen.tolist())), desc="cuts", unit="cut"):
         palette = found[index]
-        name, picks = palette.program, palette.nearest(target[run])
+        name, picks = palette.program, selections[index][run]
         shown[run] = palette.intensity[picks]
         written = _gestures(palette, picks, edges[run], left.get(name, 0.0), held.get(name), fps)
         layers.setdefault(name, []).extend(written)
@@ -327,6 +357,7 @@ def search(
             "downbeats": [float(t) for t in audio.downbeats[audio.downbeats < duration]],
             "bars": [float(t) for t in edges],
             "drive": [float(v) for v in level],
+            **({"targets": {k: v.tolist() for k, v in axes.items()}} if axes else {}),
             "target": [float(v) for v in target],
             "intensity": [float(v) for v in shown],
         },

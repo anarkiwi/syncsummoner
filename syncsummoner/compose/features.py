@@ -16,6 +16,7 @@ import numpy as np
 from scipy import ndimage, signal
 from scipy.io import wavfile
 
+from syncsummoner import aesthetics
 from syncsummoner.aesthetics.levels import chroma_rms
 from syncsummoner.progress import LOG, stage, track
 
@@ -308,37 +309,10 @@ def segment(
 def information_content(
     series: np.ndarray, *, rng: np.random.Generator, order: int = 3, n_bins: int = 16
 ) -> np.ndarray:
-    """Per-event surprisal, deferring to the aesthetics analyzer when that package is installed."""
-    try:
-        from syncsummoner import aesthetics
-
-        out = np.asarray(aesthetics.information_content(series, rng=rng, order=order, n_bins=n_bins))
-        if out.shape == np.shape(series):
-            return out
-    except Exception:
-        pass
-    return markov_information_content(series, rng=rng, order=order, n_bins=n_bins)
-
-
-def markov_information_content(
-    series: np.ndarray, *, rng: np.random.Generator, order: int = 3, n_bins: int = 16
-) -> np.ndarray:
-    """Surprisal ``-log2 P(x_t | context)`` under a quantile-binned fixed-order Markov model."""
-    x = np.asarray(series, dtype=np.float64).ravel()
-    if x.size <= order:
-        return np.zeros(x.size, dtype=np.float32)
-    x = x + rng.normal(0.0, (x.std() + EPS) * 1e-6, x.size)
-    edges = np.quantile(x, np.linspace(0, 1, n_bins + 1)[1:-1])
-    sym = np.digitize(x, edges)
-    ctx = np.zeros(x.size - order, dtype=np.int64)
-    for k in range(order):
-        ctx = ctx * n_bins + sym[k : x.size - order + k]
-    ctx = np.unique(ctx, return_inverse=True)[1]
-    joint = ctx * n_bins + sym[order:]
-    jc = np.bincount(joint, minlength=(ctx.max() + 1) * n_bins).astype(np.float64)
-    cc = jc.reshape(-1, n_bins).sum(axis=1)
-    prob = (jc[joint] + 1.0) / (cc[ctx] + n_bins)
-    return np.concatenate((np.zeros(order), -np.log2(prob))).astype(np.float32)
+    """Causal information content of unit-peak onset strengths."""
+    return aesthetics.information_content(
+        series, rng=rng, order=order, n_bins=n_bins, edges=np.arange(1, n_bins) / n_bins
+    )
 
 
 def analyze_audio(
@@ -405,7 +379,6 @@ def _information(frame: np.ndarray, prev: np.ndarray | None) -> tuple[np.ndarray
     # pylint: disable=no-member
     import cv2
 
-    from syncsummoner import aesthetics
     from syncsummoner.device.recorder import INSPECT_SIZE
 
     small = cv2.resize(np.asarray(frame, np.float32), INSPECT_SIZE, interpolation=cv2.INTER_AREA)
@@ -494,7 +467,7 @@ def analyze_video(
     """Stream a clip into :class:`VideoFeatures`, holding one frame rather than the clip.
 
     Every feature is a per-frame scalar or a difference against the frame before
-    it, so a stack is never needed: 180s of 576p costs 21GB as one and 1.5MB here.
+    it, so the working set is independent of clip length apart from the output.
     """
     fps, count, prev, small = 30.0, 0, None, None
     luma, chroma, diff, si, ti = [], [], [], [], []

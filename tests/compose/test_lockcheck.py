@@ -170,3 +170,32 @@ def test_lockcheck_opens_and_closes_its_own_rig(monkeypatch):
     with pytest.raises(R.LeadInError):
         LC.lockcheck("t.mkv", clip="c.mkv", config=CONFIG)
     assert seen == [False, recorder_mod.MJPEG, 3.0, "closed"]
+
+
+def test_overlapping_residual_balls_are_not_evidence_of_a_tear():
+    src = stack(8)
+    src[4] = src[3] + 2
+    captured = src.copy()
+    captured[3, :3] += 2.5
+    captured[3, 3] -= 2
+    seen, torn = LC.tears(captured, src)
+    assert (seen, torn) == (11, 0)
+    captured[3, :4] = src[4, :4]
+    assert LC.tears(captured, src)[1] == 1
+    assert LC.tears(src[:2], src[:2]) == (0, 0)
+
+
+def test_driver_error_in_clip_fails_lock_even_with_perfect_cadence(tmp_path, monkeypatch):
+    played = take(CLEAN)
+    played.frames["flags"][played.shown() == 2] |= 0x40
+    result = LC.judge(recorded(tmp_path, monkeypatch, played), config=CONFIG)
+    assert not result.ok and result.flagged == 2
+
+
+def test_two_sided_bias_cancellation_recovers_motion_on_a_fixed_pattern():
+    src = stack(15)
+    bias = stack(1, seed=1) - 125
+    observed = src + bias
+    assert LC.tears(observed, src) == (26, 0)
+    observed[8, :4] = observed[7, :4]
+    assert LC.tears(observed, src)[1] == 1

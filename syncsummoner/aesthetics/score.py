@@ -1,7 +1,7 @@
 """Clip descriptor and the weighted aggregate score over it.
 
 Objective terms follow design section 4.5: penalize mud, illegal levels and
-boredom; reward natural spectral statistics, motion and surprisal. Unbounded
+boredom; reward natural spectral statistics, motion and optionally surprisal. Unbounded
 quantities are mapped through ``x / (1 + x)`` so no term needs a tuned scale.
 """
 
@@ -16,6 +16,7 @@ from syncsummoner.aesthetics.levels import LevelStats, as_rgb, level_stats, pass
 from syncsummoner.aesthetics.motion import MotionStats, motion_stats
 from syncsummoner.aesthetics.spectrum import spectral_stats
 from syncsummoner.aesthetics.surprisal import information_content
+from syncsummoner.aesthetics.temporal import frame_change
 
 NATURAL_SLOPE_BAND = (-1.4, -1.0)
 PREFERRED_FRACTAL_BAND = (1.3, 1.5)
@@ -30,7 +31,7 @@ class ScoreWeights:
     fractal: float = 1.0
     legality: float = 1.0
     motion: float = 0.5
-    surprisal: float = 1.0
+    surprisal: float = 0.0
     boredom: float = 0.5
 
 
@@ -81,7 +82,7 @@ def describe_clip(
     """Describe a frame stack with every per-sample metric in design section 3.5.
 
     Dynamics run on the recurrence series (distance to the first frame), surprisal
-    on the frame-difference series.
+    on mean absolute RGB changes in logarithmic digital-level bins.
     """
     stack = _as_stack(frames)
     channels = [gabor_energy(f) for f in stack]
@@ -92,9 +93,8 @@ def describe_clip(
     cells = energy.size
     herfindahl = float(np.sum(np.square(energy, dtype=np.float64)))
     recurrence = np.mean(np.square(stack - stack[0]), axis=(1, 2, 3)).astype(np.float32)
-    activity = np.zeros(stack.shape[0], dtype=np.float32)
-    if pairs:
-        activity[1:] = [m.framediff_energy for m in pairs]
+    activity = frame_change(stack)
+    activity[0] = 0.0
     motion = _mean_dataclass(pairs, MotionStats) if pairs else MotionStats(0.0, 0.0, 0.0)
     distance = None
     if source is not None:
@@ -112,7 +112,9 @@ def describe_clip(
         levels=_mean_dataclass(levels, LevelStats),
         motion=motion,
         dynamics=analyze_dynamics(recurrence, fps=fps),
-        information_content=information_content(activity, rng=rng),
+        information_content=information_content(
+            activity, rng=rng, edges=np.geomspace(1, 256, 17)[1:-1] / 255
+        ),
         passthrough_distance=distance,
     )
 

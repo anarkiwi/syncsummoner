@@ -7,6 +7,7 @@ the capture stream. Program is fixed per pass; loading it blacks the output out.
 
 from __future__ import annotations
 
+import json
 import queue
 import subprocess
 import threading
@@ -214,13 +215,18 @@ def play_take(
     Passthru carries the lead-in and comes back for the lead-out; the lock record is saved beside the
     take. Returns when the load ended; a load that overran the lead-in or lead-out is a :class:`LeadInError`.
     """
+    from syncsummoner.device.doctor import local_identity
+
+    identity = {"program": program or PASSTHRU, "firmware": rig.transport.firmware(), "timing": config.timing}
     lead, count, tail = clip.lead, int(round(seconds * config.fps)), clip.tail
     lead_s = lead / config.fps
     with stage("passthru", program=PASSTHRU):
         rig.session.load_program(PASSTHRU, link=rig.link)
         require_route(rig.transport, program=PASSTHRU, route=config.route)
         await_transmitting(rig.transport, program=PASSTHRU, timing=config.timing)
-    if program is not None:
+    if program is None:
+        identity["program_id"] = rig.transport.program_payload().get("id")
+    else:
         with stage("author", program=program):
             rig.transport.prepare(program)
     with stage("take", program=program or PASSTHRU, seconds=f"{lead_s + seconds:.1f}") as said:
@@ -230,7 +236,9 @@ def play_take(
                 if program is not None:
                     rig.session.load_program(program, link=rig.link)
                     require_route(rig.transport, program=program, route=config.route)
-                    rig.session.set_params(rig.session.working_point(rig.transport.program_info()))
+                    info = rig.transport.program_info()
+                    identity["program_id"] = info.program_id
+                    rig.session.set_params(rig.session.working_point(info))
                     await_transmitting(rig.transport, program=program, timing=config.timing)
                     require_input(rig.transport, program=program, source=config.source)
                 loaded = time.monotonic()
@@ -252,7 +260,17 @@ def play_take(
                 end += tail / config.fps + config.tail_s
                 _wait_until(end, clock=time.monotonic, sleep=time.sleep, tick_s=DRIVE_TICK_S)
                 hold = int(player.status().get("hold", 1))
-        save_lock(out, rig.playout.flips(), hold=hold, lead=lead, count=count, tail=tail, wet=bool(program))
+        identity.update(local_identity(identity["program"], identity["program_id"], config.timing))
+        save_lock(
+            out,
+            rig.playout.flips(),
+            hold=hold,
+            lead=lead,
+            count=count,
+            tail=tail,
+            wet=bool(program),
+            identity=json.dumps(identity),
+        )
     return loaded
 
 

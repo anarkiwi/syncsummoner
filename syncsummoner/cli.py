@@ -42,6 +42,23 @@ def _doctor_cmd(args: argparse.Namespace) -> int:
 
     if args.format not in SESSION_FORMATS:
         raise ValueError(f"unknown format {args.format!r}; known: {', '.join(SESSION_FORMATS)}")
+    from syncsummoner.compose.diagnostics import changes, diagnose_takes
+
+    baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8")) if args.baseline else None
+
+    def emit(summary):
+        if baseline is not None:
+            summary["changes"] = changes(baseline, summary)
+        print(json.dumps(summary, indent=2))
+        return 0 if summary["ok"] else 1
+
+    if args.takes:
+        from syncsummoner.compose.render import RenderConfig
+
+        if args.loop or args.latency or args.fix:
+            raise ValueError("--takes is offline and incompatible with --loop, --latency or --fix")
+        summary = diagnose_takes(args.takes, RenderConfig.for_format(args.format))
+        return emit(summary)
     doctor = Doctor(
         Format(args.format, *SESSION_FORMATS[args.format]),
         host=args.source_host or DEFAULT_HOST,
@@ -55,8 +72,7 @@ def _doctor_cmd(args: argparse.Namespace) -> int:
     for finding in findings:
         (LOG.info if finding.ok else LOG.error)("%s", format_finding(finding))
     summary = report(findings)
-    print(json.dumps(summary, indent=2))
-    return 0 if summary["ok"] else 1
+    return emit(summary)
 
 
 def _device_cmd(args: argparse.Namespace) -> int:
@@ -432,7 +448,10 @@ def _compose_cmd(args: argparse.Namespace) -> int:
     fps = SESSION_FORMATS[args.format][2] if args.format else 60.0
     LOG.info("%d profiles from %s", len(profiles), args.profiles)
     features = analyze(args.clip, args.audio, rng=np.random.default_rng(args.seed))
-    score = search(profiles, features, curve=curve, fps=fps, seed=args.seed)
+    targets = json.loads(Path(args.targets).read_text(encoding="utf-8")) if args.targets else {}
+    if not isinstance(targets, dict):
+        raise ValueError("--targets needs a JSON object mapping measurements to per-bar quantiles")
+    score = search(profiles, features, curve=curve, fps=fps, seed=args.seed, targets=targets)
     score.save(Path(args.output))
     LOG.info("%s: %d layers over %.1fs", args.output, len(score.layers), score.duration)
     print(args.output)
@@ -591,6 +610,7 @@ def _judge_cmd(args: argparse.Namespace) -> int:
 
     options = {k: getattr(args, k) for k in ("source", "program", "score")} | {"predict": not args.no_model}
     options["config"] = RenderConfig.for_format(args.format, strip_px=args.strip_px)
+    options["temporal"] = args.temporal
     results = judge_mod.judge_takes(
         args.takes, options, jobs=args.jobs, workers=args.workers, verbosity=args.verbose
     )
@@ -698,6 +718,10 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     for name in ("list", "ping", "programs"):
         device_sub.add_parser(name).set_defaults(func=_device_cmd)
     doctor = device_sub.add_parser("doctor", help="check the source host, capture card and device")
+    doctor.add_argument("--baseline", help="compare with a previous doctor JSON report")
+    doctor.add_argument(
+        "--takes", nargs="+", help="diagnose recorded programs offline from takes and sidecars"
+    )
     doctor.add_argument("--source-host", help="ssh target driving the stimulus and the HDMI link")
     doctor.add_argument("--format", default="1080p30", help="session format the rig runs at")
     doctor.add_argument("--capture", default="/dev/video0")
@@ -841,6 +865,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     add("--seed", type=int, default=0)
     add("--follow", type=float, default=0.5, help="weight of the source's motion against the music, 0 to 1")
     add("--intensity", type=_numbers(float), default=(0.0, 1.0), metavar="LOW,HIGH", help=_INTENSITY_HELP)
+    add("--targets", help="JSON file of measured axes and their per-bar target quantiles")
     add("--change-bars", type=float, help="mean bars between effect changes (default: a phrase)")
     add("--quicken", type=float, default=0.0, help="-1 to 1: how far the drive speeds effect changes")
     add("--passes", type=int, help="most programs to use, one capture each (default: all)")
@@ -908,6 +933,9 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     judging.add_argument("--jobs", type=int, default=1, help="takes judged at once, each in its own process")
     judging.add_argument("--workers", type=int, help="decoders per take (default: the jobs' share)")
     judging.add_argument("--no-model", action="store_true", help="test every step, not just live ones")
+    judging.add_argument(
+        "--temporal", choices=("cpu", "cuda"), help="save per-plane source, output and residual changes"
+    )
     judging.set_defaults(func=_judge_cmd)
 
     check = sub.add_parser("check", help="judge takes against the clip they were fed, before mastering")

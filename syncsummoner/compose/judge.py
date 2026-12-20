@@ -16,13 +16,15 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from syncsummoner.compose import locktake
+from syncsummoner.aesthetics.temporal import temporal_changes
+from syncsummoner.compose import chroma, locktake
 from syncsummoner.compose.cut import Cut
 from syncsummoner.compose.evidence import Evidence, EvidenceError
 from syncsummoner.compose.lock import Attribution, attribute_take
 from syncsummoner.compose.score import Layer, Score
 from syncsummoner.compose.takecheck import CheckReport, check_takes
 from syncsummoner.device.recorder import TakeReport, inspect_luma
+from syncsummoner.device.v4l2rec import FLAG_ERROR
 from syncsummoner.naming import evidence_path, meta_path, read_record
 from syncsummoner.probe import decoded
 from syncsummoner.progress import LOG, configure
@@ -87,6 +89,39 @@ def schedule_report(score: str | Path, profiles: Mapping[str, Any], program: str
     return f"{program}: {locktake.describe_load(auto, plan, rows, wire_messages(DEFAULT_CC_MSB))}"
 
 
+def _save_temporal(take, found, features, source, temporal):
+    """Save aligned features and exclude transitions touching unresolved or flagged captures."""
+    at = found.source_offset + np.arange(len(found.picked))
+    picked = found.picked
+    if np.any(picked < 0) or np.any(at < 0):
+        raise ValueError("temporal analysis requires complete frame attribution")
+    ambiguity = found.ambiguity[picked] if found.ambiguity is not None else np.zeros_like(picked)
+    exchanged = chroma.exchanged(take)
+    out = features.small[picked]
+    if exchanged:
+        out[:, [1, 2]] = out[:, [2, 1]]
+    LOG.info("%s: measuring temporal changes on %s", take, temporal)
+    changes = temporal_changes(
+        source.small[found.source_offset : found.source_offset + len(at)], out, backend=temporal
+    )
+    invalid = ambiguity > 0
+    if features.log is not None:
+        invalid |= (features.log["flags"][picked] & FLAG_ERROR) != 0
+    changes[1:][invalid[:-1] | invalid[1:]] = np.nan
+    np.savez(
+        f"{take}.temporal.npz",
+        source_frame=at,
+        capture=picked,
+        ambiguity=ambiguity,
+        valid=~invalid,
+        changes=changes,
+        source_key=source.key,
+        take_key=features.key,
+        exchanged=exchanged,
+        version=1,
+    )
+
+
 def judge_take(
     take: str | Path,
     *,
@@ -97,6 +132,7 @@ def judge_take(
     source: decoded.Features | None = None,
     features: decoded.Features | None = None,
     predict: bool = True,
+    temporal: str | None = None,
     workers: int | None = None,
 ) -> Judged:
     """Attribute a take once, prove its parameters, check its picture and, given a ``score``, its bars.
@@ -125,6 +161,8 @@ def judge_take(
         source=source,
     )
     evidence_path(take).write_text(proof.to_json(), encoding="utf-8")
+    if temporal:
+        _save_temporal(take, found, features, source, temporal)
     report = inspect_luma(features.luma, start=found.first_capture)
     check = None
     if score is not None:
@@ -172,6 +210,7 @@ def recorded(take: str | Path, options: dict) -> dict:
                 program=options["program"],
                 score=score,
                 predict=options["predict"],
+                temporal=options.get("temporal"),
                 workers=options["workers"],
             )
     except LockError as err:

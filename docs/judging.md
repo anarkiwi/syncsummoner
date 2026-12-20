@@ -92,3 +92,55 @@ The report names, per channel, the elements that failed: one a failing canary ex
 canary does. A failing canary all of whose elements a passing one clears fails on its own program,
 counted under bitstream selection, and puts only that program in doubt. A program whose picture
 depends on state a load does not reset cannot repeat in any session, and fails this way.
+
+## Temporal measurements
+
+```sh
+syncsummoner judge take.mkv --source timecoded.mkv --temporal cpu
+syncsummoner judge take.mkv --source timecoded.mkv --temporal cuda
+```
+
+The optional output `<take>.temporal.npz` uses the same attribution and cached
+96×54 YUV as evidence. Version 1 records source and take content keys, source
+frame numbers, capture indices, clock ambiguity, a per-frame validity mask
+and whether the saved chroma verdict required an exchange. Without a verdict
+the recording's own plane order is used.
+
+`changes[frame, signal, plane]` gives the spatial mean absolute first difference
+in 8-bit levels. Signals in order are source, output and the signed output
+minus source image. Planes are Y, U and V. The first frame and transitions
+touching an ambiguous or driver-flagged frame have NaN changes. Use the
+validity mask before aggregation. A moving geometric transform can move the
+residual even when its controls are constant. The residual measures change
+in the transform's effect, without claiming that a control caused it.
+
+The standalone `syncsummoner.aesthetics.temporal.temporal_changes` also accepts
+a frame span and batch size. CPU and CUDA use signed differences and integer
+reductions before division. CUDA requires the `gpu` extra and a compatible
+NVIDIA driver. Use one process per GPU to amortize initialization and avoid
+duplicate contexts. Vulkan decoding remains independent of CUDA analysis.
+
+## Interpreting lockcheck
+
+A driver error in the clip or a frame with multiple possible clock numberings
+fails exact lock. Inspect program latency and the recorded clock candidates
+before drawing conclusions from a processed strip. A program can change its
+strip independently of the source clock.
+
+On Passthru, each top and middle band is compared to its source and the two
+neighbours after a global affine luma fit. For each candidate use either direct
+mean absolute error or the worse of the two errors after subtracting each
+neighbour's capture bias. This lets both adjacent frames corroborate a stable
+spatial bias. A candidate must lie inside half the minimum source separation,
+so the equal-radius error regions for own and adjacent bands are disjoint.
+If both hypotheses qualify under different bias models, or neither qualifies,
+the band is inconclusive. A check with no distinguishable bands on a clip
+with interior frames cannot establish tear-free playback. Always report coverage
+with the tear count. Fades and repeated frames can leave many bands untested.
+
+Build the NVIDIA runtime with CUDA temporal analysis enabled and run on an attached GPU.
+
+```sh
+docker build -f Dockerfile.gpu --build-arg TEMPORAL_CUDA=1 -t syncsummoner:temporal .
+docker run --rm --gpus all -v "$PWD:/work" syncsummoner:temporal judge take.mkv --source timecoded.mkv --temporal cuda
+```

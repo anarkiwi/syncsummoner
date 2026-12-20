@@ -814,6 +814,25 @@ def _written_span(wire: Any, count: int) -> tuple[float, float] | None:
     return float(sends["t0_ns"][moved[0]]), settled(end)
 
 
+def recorded_attribution(take, record, codes: np.ndarray, frames: np.ndarray, *, bits: int) -> Attribution:
+    """Fit the recorded clock without requiring complete attribution or writing any sidecars."""
+    if "session" in record.files:
+        found = _session_take(take, record, codes, frames, bits=bits)
+    else:
+        found = attribute(
+            codes,
+            frames,
+            record["flips"],
+            hold=int(record["hold"]),
+            lead=int(record["lead"]),
+            count=int(record["count"]),
+            tail=int(record["tail"]) if "tail" in record else 0,
+            bits=bits,
+            trusted=_trusted(take, record, frames),
+        )
+    return found
+
+
 def attribute_take(
     take: str | Path,
     *,
@@ -842,20 +861,8 @@ def attribute_take(
             )
         codes = features.codes
     frames = read_log(take)
-    if "session" in record.files:
-        found = _session_take(take, record, codes, frames, bits=config.bits)
-    else:
-        found = attribute(
-            codes,
-            frames,
-            record["flips"],
-            hold=int(record["hold"]),
-            lead=int(record["lead"]),
-            count=int(record["count"]),
-            tail=int(record["tail"]) if "tail" in record else 0,
-            bits=config.bits,
-            trusted=_trusted(take, record, frames),
-        )
+    with record:
+        found = recorded_attribution(take, record, codes, frames, bits=config.bits)
     LOG.info("%s: %s", take, found.summary())
     if not found.complete:
         lost = lost_frames(found.picked, frames)

@@ -37,7 +37,8 @@ def test_higher_order_predicts_longer_patterns_better():
 def test_constant_series_collapses_to_one_symbol():
     """A degenerate range quantizes to a single bin and is nearly free to predict."""
     result = information_content(np.zeros(64), rng=rng())
-    assert np.all(result[1:] < np.log2(N_BINS) / 4.0)
+    assert result[0] == np.log2(N_BINS)
+    assert np.all(np.diff(result) < 0) and result[-1] < 0.01
 
 
 def test_model_scores_an_unseen_series():
@@ -72,3 +73,28 @@ def test_invalid_configuration_is_rejected(kwargs):
     """Order and bin count must be usable."""
     with pytest.raises(ValueError):
         SurprisalModel(rng=rng(), **kwargs)
+
+
+def test_probabilities_use_only_the_prefix_and_back_off_to_shorter_histories():
+    """The second zero has a seen marginal and unseen context. The third has both."""
+    x = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+    bits = information_content(x, rng=rng(), n_bins=2, edges=[0.5])
+    np.testing.assert_allclose(2.0 ** -bits[:3], [0.5, 1.5 / 2, (1 + 2.5 / 3) / 2])
+    for stop in range(len(x) + 1):
+        np.testing.assert_array_equal(
+            bits[:stop], information_content(x[:stop], rng=rng(), n_bins=2, edges=[0.5])
+        )
+
+
+def test_retraining_clears_previous_contexts_and_edges():
+    """A short second corpus replaces the first model."""
+    model = SurprisalModel(rng=rng()).fit(np.tile([0.0, 1.0], 100))
+    model.fit(np.array([9.0, 9.0]))
+    assert (
+        model.information_content(np.repeat(9.0, 10)).max() < model.information_content(np.array([10.0]))[0]
+    )
+    with pytest.raises(ValueError):
+        model.fit(np.array([]))
+    for kw in ({"edges": [1, 0], "n_bins": 3}, {"order": -1}):
+        with pytest.raises(ValueError):
+            information_content(np.arange(3), rng=rng(), **kw)

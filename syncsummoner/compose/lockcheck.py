@@ -37,6 +37,9 @@ class LockReport:
     judged: int
     torn: int
     line: str = ""
+    flagged: int = 0
+    bands: int = 0
+    ambiguous: int = 0
 
     @property
     def ok(self) -> bool:
@@ -49,6 +52,9 @@ class LockReport:
             and self.gaps == 0
             and self.off_cadence == 0
             and self.agreed == self.read
+            and self.ambiguous == 0
+            and self.flagged == 0
+            and (not self.bands or self.judged > 0)
             and self.torn == 0
         )
 
@@ -61,7 +67,9 @@ class LockReport:
             f"{flips['out_of_cadence']} off cadence; card {self.drops} lost frames, {self.gaps} gaps and "
             f"{self.off_cadence} picture changes off a frame start in the clip; "
             f"strips {self.agreed}/{self.read} "
-            f"agree; {self.torn}/{self.judged} torn"
+            f"agree; {self.ambiguous} frames with multiple clock candidates; "
+            f"{self.flagged} driver error buffers; {self.torn}/{self.judged} torn, "
+            f"{self.bands - self.judged} inconclusive bands"
         )
 
 
@@ -70,24 +78,41 @@ def band_error(a: np.ndarray, b: np.ndarray, band: slice) -> np.ndarray:
     return np.abs(a[:, band] - b[:, band]).mean(axis=(1, 2))
 
 
+def _match_errors(captured: np.ndarray, source: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Compare current and adjacent bands, cancelling a stable spatial bias using both neighbours."""
+    residual = captured - source
+
+    def error(candidate):
+        delta = captured[1:-1] - candidate
+        direct = np.abs(delta).mean(axis=(1, 2))
+        before = np.abs(delta - residual[:-2]).mean(axis=(1, 2))
+        after = np.abs(delta - residual[2:]).mean(axis=(1, 2))
+        return np.minimum(direct, np.maximum(before, after))
+
+    return error(source[1:-1]), np.minimum(error(source[:-2]), error(source[2:]))
+
+
 def tears(captured: np.ndarray, source: np.ndarray) -> tuple[int, int]:
     """Bands judged and bands torn, over captures paired with the source frames they should show.
 
-    A band is judged where its neighbouring source frames differ from it by more than the
-    better match's residual, and torn where a neighbour matches the capture better.
+    The MAE balls around own and adjacent source bands must be disjoint at the winning
+    residual radius. Overlapping balls leave the match ambiguous.
     """
     cap = captured.astype(np.float64)
     src = source.astype(np.float64)
-    gain, offset = np.polyfit(src[1:-1].ravel()[::7], cap[1:-1].ravel()[::7], 1)
-    src = gain * src + offset
+    if len(src) < 3 or not np.ptp(src):
+        return 0, 0
+    src -= src.mean()
+    gain = np.vdot(src, cap) / np.vdot(src, src)
+    src *= gain
+    src += cap.mean()
     judged = torn = 0
     rows = cap.shape[1]
     for top, bottom in BANDS:
         band = slice(int(round(top * rows)), int(round(bottom * rows)))
-        own = band_error(cap[1:-1], src[1:-1], band)
-        near = np.minimum(band_error(cap[1:-1], src[:-2], band), band_error(cap[1:-1], src[2:], band))
+        own, near = _match_errors(cap[:, band], src[:, band])
         apart = np.minimum(band_error(src[1:-1], src[:-2], band), band_error(src[1:-1], src[2:], band))
-        seen = apart > np.minimum(own, near)
+        seen = (apart > 2 * own) ^ (apart > 2 * near)
         judged += int(seen.sum())
         torn += int((seen & (near < own)).sum())
     return judged, torn
@@ -96,7 +121,7 @@ def tears(captured: np.ndarray, source: np.ndarray) -> tuple[int, int]:
 def judge(take: str | Path, *, config: Any, clip: str | Path | None = None) -> LockReport:
     """Judge a recorded take; with ``clip`` (a Passthru take's played clip) also check for tears."""
     from syncsummoner.device.playout import flip_summary
-    from syncsummoner.device.v4l2rec import read_log
+    from syncsummoner.device.v4l2rec import FLAG_ERROR, read_log
 
     ffmpeg, spec = getattr(config, "ffmpeg", "ffmpeg"), decoded.Spec.of(config)
     features = decoded.features(take, spec, ffmpeg=ffmpeg)
@@ -113,7 +138,7 @@ def judge(take: str | Path, *, config: Any, clip: str | Path | None = None) -> L
     clip_codes = signed(codes[span], config.bits)
     readable = (codes[span] >= 0) & (clip_codes >= 0) & (clip_codes < found.picked.size)
     judged = torn = 0
-    if clip is not None:
+    if clip is not None and np.all(found.picked >= 0):
         with stage("tears", take=str(take)) as said:
             source = decoded.features(clip, spec, ffmpeg=ffmpeg).small[
                 found.source_offset : found.source_offset + found.picked.size
@@ -132,6 +157,9 @@ def judge(take: str | Path, *, config: Any, clip: str | Path | None = None) -> L
         judged=judged,
         torn=torn,
         line=found.summary(),
+        ambiguous=int(np.count_nonzero(found.ambiguity[found.picked])) if found.ambiguity is not None else 0,
+        flagged=int(np.count_nonzero(frames["flags"][span] & FLAG_ERROR)),
+        bands=max(0, found.picked.size - 2) * len(BANDS) if clip is not None else 0,
     )
 
 

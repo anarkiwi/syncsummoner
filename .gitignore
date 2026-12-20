@@ -31,3 +31,5 @@ robotsofdeath/
 /profiles
 /.program-cache
 .pysayme/
+
+*.temporal.npz

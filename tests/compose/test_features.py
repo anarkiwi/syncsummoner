@@ -58,27 +58,17 @@ def test_information_content_ranks_random_above_periodic():
     rng = np.random.default_rng(0)
     periodic = np.tile([0.0, 1.0], 256)
     noise = rng.normal(size=512)
-    ic = F.markov_information_content
+    ic = F.information_content
     assert ic(noise, rng=rng).mean() > ic(periodic, rng=rng).mean()
     assert F.information_content(noise, rng=rng).shape == (512,)
 
 
-def test_markov_information_content_short_series_is_zero():
-    ic = F.markov_information_content(np.arange(2.0), rng=np.random.default_rng(0))
-    assert ic.shape == (2,) and not ic.any()
-
-
-def test_information_content_prefers_the_aesthetics_analyzer(monkeypatch):
-    import sys
-
-    import syncsummoner
-
-    fake = types.ModuleType("syncsummoner.aesthetics")
-    fake.information_content = lambda series, *, rng, order, n_bins: np.full(len(series), 7.0)
-    monkeypatch.setitem(sys.modules, "syncsummoner.aesthetics", fake)
-    monkeypatch.setattr(syncsummoner, "aesthetics", fake, raising=False)
-    out = F.information_content(np.arange(8.0), rng=np.random.default_rng(0))
-    assert out.tolist() == [7.0] * 8
+def test_onset_prediction_uses_unit_peak_bins_and_no_future_events():
+    rng = np.random.default_rng(1)
+    onset = np.r_[np.zeros(20), 0.1]
+    bits = F.information_content(onset, rng=rng)
+    np.testing.assert_array_equal(bits[:-1], F.information_content(onset[:-1], rng=rng))
+    assert bits[-1] > bits[0] > bits[-2]
 
 
 def test_segment_finds_the_spectral_boundary():
@@ -284,7 +274,7 @@ def test_bar_duration_falls_back_to_tempo():
 
 
 def test_streaming_video_analysis_matches_the_whole_stack(monkeypatch):
-    """A 3 minute 576p clip costs 21GB as one stack, so the streamed path must agree exactly."""
+    """Streaming must give the same features as analysing a frame stack."""
     import cv2
 
     rng = np.random.default_rng(3)

@@ -27,7 +27,9 @@ PROBED = TakeReport(frames=4, picture=4, frozen=False, luma=0.4)
 def rig_transport(*video, **kw):
     """Transport stand-in whose transmitter replays ``video``, driving the session timing by default."""
     fields = {
-        "program_info": lambda: None,
+        "program_info": lambda: types.SimpleNamespace(program_id=None),
+        "program_payload": lambda: {},
+        "firmware": lambda: "test",
         "verify_cc_map": lambda: None,
         "route": lambda: ROUTE_HDMI_IN,
         "prepare": lambda name: None,

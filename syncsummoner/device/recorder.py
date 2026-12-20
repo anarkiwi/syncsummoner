@@ -399,7 +399,9 @@ class Recorder:
             try:
                 yield proc
             finally:
-                self.stop(proc)
+                status = self.stop(proc)
+            if status:
+                raise RecorderError(f"recording {path} exited {status}: {_diagnostic(errors)}")
             written = Path(path)
             if not written.exists() or not written.stat().st_size:
                 raise RecorderError(f"the recorder wrote nothing to {path}: {_diagnostic(errors)}")

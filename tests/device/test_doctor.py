@@ -5,6 +5,7 @@
 import shutil
 import subprocess
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -649,3 +650,51 @@ def test_midi_cc_map_is_checked_against_the_controller_in_use(rig):
     assert not found["midi.cc_map"].ok and "P1 on 0/32, want 20/52" in found["midi.cc_map"].detail
     doc.dev.shell.live = list(range(20, 32))
     assert by_check(doc.checks())["midi.cc_map"].ok
+
+
+def test_doctor_distinguishes_live_and_local_program_versions(rig, monkeypatch):
+    shell = RigShell()
+    shell.info = dict(COLORBARS_INFO, version="2.0", id="org.test.colorbars")
+
+    def resolve(_library, name, *, timing, program_id):
+        assert (name, timing, program_id) == ("Colorbars", "1080p30", "org.test.colorbars")
+        return SimpleNamespace(
+            digest="a7f3",
+            program=SimpleNamespace(package=SimpleNamespace(config=SimpleNamespace(version_text="1.5"))),
+        )
+
+    monkeypatch.setattr(dr, "resolve", resolve)
+    monkeypatch.setattr(dr, "bitstream_digest", lambda _pkg, timing: timing + "-bits")
+    monkeypatch.setattr(dr, "declaration_digest", lambda cfg: cfg.version_text + "-decl")
+    assert dr.local_identity("Colorbars", "org.test.colorbars", "1080p30") == {
+        "local_content": "a7f3",
+        "local_version": "1.5",
+        "local_bitstream": "1080p30-bits",
+        "local_declaration": "1.5-decl",
+    }
+    assert "local_error" in dr.local_identity("Colorbars", None, "1080p30")
+    found = by_check(rig(shell=shell).checks())
+    assert found["firmware.version"].detail == "1.0.1"
+    assert found["program.identity"].detail == (
+        "Colorbars, id org.test.colorbars, device version 2.0, local version 1.5, local content a7f3"
+    )
+
+
+def test_program_identity_retains_live_id_when_local_content_is_ambiguous(rig, monkeypatch):
+    def ambiguous(*_args, **_kwargs):
+        raise dr.ContentError("ambiguous")
+
+    monkeypatch.setattr(dr, "resolve", ambiguous)
+    identity = by_check(rig().checks())["program.identity"]
+    assert identity.ok and identity.detail == "Colorbars, id 3, local content unresolved (ambiguous)"
+
+
+def test_program_info_failure_preserves_other_findings(rig, monkeypatch):
+    def failed():
+        raise VmancerError("no reply")
+
+    shell = RigShell()
+    monkeypatch.setattr(shell, "program_info", failed)
+    found = by_check(rig(shell=shell).checks())
+    assert found["device.format"].ok and not found["program.identity"].ok
+    assert "no reply" in found["program.identity"].detail

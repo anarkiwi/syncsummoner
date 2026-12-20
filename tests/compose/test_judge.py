@@ -110,3 +110,31 @@ def test_one_program_plays_its_own_layer_or_the_first():
     bare, whole = J.one_program(Score(duration=3.0, fps=30.0), "Pinwheel")
     assert bare.layers[0].gestures == [] and whole == [Cut(0.0, 3.0, "Pinwheel")]
     assert len(cuts) == 2
+
+
+def test_temporal_sidecar_uses_the_attributed_source_and_corrects_chroma(tmp_path, stubbed, monkeypatch):
+    _, found = stubbed
+    found.source_offset = 2
+    found.ambiguity = np.zeros(10, dtype=int)
+    found.ambiguity[9] = 1
+    take = tmp_path / "take.mkv"
+    src = np.zeros((6, 3, 1, 1), np.uint8)
+    src[3, 1] = 110
+    out = np.zeros((10, 3, 1, 1), np.uint8)
+    out[7, 2] = 110
+    monkeypatch.setattr(J.chroma, "exchanged", lambda _: True)
+    J.judge_take(
+        take,
+        clip="clip",
+        config=CONFIG,
+        program="test",
+        temporal="cpu",
+        source=decoded.Features({"small": src}, "source"),
+        features=decoded.Features({"small": out, "luma": out[:, 0]}, "output"),
+    )
+    with np.load(f"{take}.temporal.npz") as result:
+        np.testing.assert_array_equal(result["source_frame"], [2, 3, 4])
+        np.testing.assert_array_equal(result["capture"], [5, 7, 9])
+        np.testing.assert_array_equal(np.asarray(result["changes"])[1, 2], 0)
+        np.testing.assert_array_equal(np.asarray(result["changes"])[1, 1], [0, 110, 0])
+        assert np.isnan(np.asarray(result["changes"])[2]).all()

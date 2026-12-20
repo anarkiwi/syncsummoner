@@ -19,6 +19,7 @@ import sys
 import threading
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -80,6 +81,11 @@ class Layout:
             0,
             0,
         )
+
+
+def digest_of(data: bytes) -> int:
+    """The capture digest shared by the recorder and stored-frame reader."""
+    return int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")
 
 
 def ivf_frame(data: bytes, pts: int) -> bytes:
@@ -222,32 +228,42 @@ def record(
             if failed:
                 continue
             try:
-                for done in set(live) - set(item[2]):
+                data, row, targets = item
+                for done in set(live) - set(targets):
                     done.close()
-                live = item[2]
+                live = targets
+                digest = digest_of(data)
                 for out in live:
-                    out.write(item[0], item[1], item[3], layout, rate)
+                    out.write(data, row, digest, layout, rate)
             except BaseException as err:  # pylint: disable=broad-exception-caught
                 failed.append(err)
 
     writer = threading.Thread(target=drain, name="v4l2rec-writer", daemon=True)
     writer.start()
-    kept = 0
+    kept = flagged = discontinuities = 0
+    previous = None
     try:
-        for frame in frames:
-            if stop() or (limit is not None and kept >= limit) or failed:
+        for frame in islice(frames, limit):
+            if stop() or failed:
                 break
             buff, data = frame.buff, bytes(frame.data)
             t_ns = int(buff.timestamp.secs) * 1_000_000_000 + int(buff.timestamp.usecs) * 1000
-            digest = int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "little")
             row = (buff.sequence, t_ns, buff.bytesused, buff.flags)
-            pending.put((data, row, outputs.at(t_ns), digest))
+            flagged += bool(buff.flags & FLAG_ERROR)
+            discontinuities += previous is not None and buff.sequence != (previous + 1) % (1 << 32)
+            previous = buff.sequence
+            pending.put((data, row, outputs.at(t_ns)))
             kept += 1
     finally:
         pending.put(None)
         writer.join()
     if failed:
         raise failed[0]
+    if flagged or discontinuities:
+        print(
+            f"capture: {flagged} error buffers, {discontinuities} sequence breaks in {kept} frames",
+            file=sys.stderr,
+        )
     return kept
 
 
@@ -295,6 +311,47 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def mjpeg_frames(stream: Iterable[Any]) -> Iterable[Any]:
+    """Drop an initial partial JPEG. A missing start marker inside a take breaks attribution."""
+    for index, frame in enumerate(stream):
+        if not frame.data.startswith(b"\xff\xd8"):
+            if index:
+                raise ValueError(f"capture {frame.buff.sequence}: missing JPEG start marker")
+            print(f"discarding partial startup capture {frame.buff.sequence}", file=sys.stderr)
+            continue
+        yield frame
+
+
+def configure(cam: Any, capture: Any, args: argparse.Namespace) -> float:
+    """Require the requested frame layout and use the card's negotiated frame rate."""
+    fourcc = "MJPG" if args.input_format == "mjpeg" else "YUYV"
+    cam.set_format(capture, args.width, args.height, fourcc)
+    cam.set_fps(capture, args.fps)
+    fmt = cam.get_format(capture)
+    actual = (fmt.width, fmt.height, int(fmt.pixel_format).to_bytes(4, "little"))
+    requested = (args.width, args.height, fourcc.encode())
+    if actual != requested:
+        raise ValueError(f"{args.device}: requested {requested}, negotiated {actual}")
+    rate = float(cam.get_fps(capture))
+    if not 0 < rate < float("inf"):
+        raise ValueError(f"{args.device}: invalid capture rate {rate}")
+    return rate
+
+
+def finish(outputs: Outputs, encoders: Iterable[subprocess.Popen]) -> int:
+    """Close every pipe and reap every encoder, preserving flush and signal failures."""
+    status = 0
+    for out in outputs.opened:
+        try:
+            out.close()
+        except (OSError, ValueError) as err:
+            print(f"closing recording: {err}", file=sys.stderr)
+            status = 1
+    for enc in encoders:
+        status = max(status, abs(enc.wait()))
+    return status
+
+
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a capture card
     """Record until stopped; non-zero when the card or any encoder fails."""
     # pylint: disable=import-outside-toplevel
@@ -304,12 +361,9 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a ca
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: done.set())
     raw = open(sys.stdin.fileno(), "rb", buffering=0, closefd=False)  # pylint: disable=consider-using-with
-    fourcc = "MJPG" if args.input_format == "mjpeg" else "YUYV"
     encoders: list[subprocess.Popen] = []
     with Device(args.device) as cam:
-        cam.set_format(BufferType.VIDEO_CAPTURE, args.width, args.height, fourcc)
-        cam.set_fps(BufferType.VIDEO_CAPTURE, args.fps)
-        rate = float(cam.get_fps(BufferType.VIDEO_CAPTURE))
+        rate = configure(cam, BufferType.VIDEO_CAPTURE, args)
         layout = Layout(FOURCC[args.input_format], args.width, args.height)
 
         def opener(path: str) -> Output:
@@ -323,8 +377,10 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a ca
             encoders.append(enc)
 
             def close() -> None:
-                enc.stdin.close()
-                log.close()
+                try:
+                    enc.stdin.close()
+                finally:
+                    log.close()
 
             return Output(enc.stdin, log, close)
 
@@ -333,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a ca
         try:
             with VideoCapture(cam, size=BUFFERS) as stream:
                 kept = record(
-                    stream,
+                    mjpeg_frames(stream) if args.input_format == "mjpeg" else stream,
                     None,
                     None,
                     stop=done.is_set,
@@ -346,12 +402,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a ca
             print("an encoder exited while recording", file=sys.stderr)
             return 1
         finally:
-            for out in outputs.opened:
-                try:
-                    out.close()
-                except (OSError, ValueError):
-                    pass
-        code = max((enc.wait() for enc in encoders), default=0)
+            code = finish(outputs, encoders)
     print(f"recorded {kept} frames at {rate:g} fps over {len(encoders)} files", file=sys.stderr)
     return code
 

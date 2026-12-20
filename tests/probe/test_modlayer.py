@@ -11,6 +11,8 @@ import pytest
 from syncsummoner import cli
 from syncsummoner.probe import modlayer as ml
 
+pytestmark = pytest.mark.xdist_group("modulation")
+
 FPS = 30.0
 POLLS_PER_FIELD = 4
 LFO_RATES = np.array([1 / 16, 1 / 8, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 4 / 3, 3 / 2, 2, 3, 4, 6, 8, 12, 16])
@@ -66,9 +68,18 @@ def _runs():
     return {"scan": (scan, simulate(scan, 16.0)), "sobol": (sobol, simulate(sobol, 8.0))}
 
 
-def test_toggles_are_the_panel_switches_and_follow_the_modulation_not_the_manual_value(runs):
+@pytest.fixture(name="rates", scope="module")
+def _rates(runs):
+    return ml.Rates.read(*runs["scan"])
+
+
+@pytest.fixture(name="accuracy", scope="module")
+def _accuracy(runs, rates):
+    return ml.evaluate(rates, *runs["sobol"])
+
+
+def test_toggles_are_the_panel_switches_and_follow_the_modulation_not_the_manual_value(runs, rates):
     assert ml.TOGGLES.tolist() == TOGGLE_SLOTS
-    rates = ml.Rates.read(*runs["scan"])
     d, polls = runs["sobol"]
     model = ml.Model.fit(rates, d, polls)
     s = ml._samples(rates, d, polls)  # pylint: disable=protected-access
@@ -103,26 +114,23 @@ def test_scan_reads_every_step_of_each_operator_at_each_tempo():
     assert (d.space == 1023).all() and (d.slope == 512).all()
 
 
-def test_rates_recover_each_operators_table_from_the_scan(runs):
-    rates = ml.Rates.read(*runs["scan"])
+def test_rates_recover_each_operators_table_from_the_scan(rates):
     for op in ml.TEMPO_OPERATORS:
         assert rates.knobs[op].size > 0.9 * 32
         drift = np.abs(rates.rates[op] - true_rate(op, rates.knobs[op])) * 64.0
         assert drift.max() < 1.0 / ml.FOLD_BINS + 1.0 / (2 * ml.CELLS[0])
 
 
-def test_held_out_settings_are_predicted_from_the_others(runs):
-    rates = ml.Rates.read(*runs["scan"])
-    acc = ml.evaluate(rates, *runs["sobol"])
+def test_held_out_settings_are_predicted_from_the_others(accuracy):
+    acc = accuracy
     assert acc.predicted > 0.95
     assert acc.median[7] < 8 and acc.median[20] < 2
     assert acc.toggles > 0.9
 
 
-def test_a_wrong_rate_table_is_caught_by_the_held_out_error(runs):
-    rates = ml.Rates.read(*runs["scan"])
+def test_a_wrong_rate_table_is_caught_by_the_held_out_error(runs, rates, accuracy):
     wrong = ml.Rates(rates.knobs, {op: r * 1.1 for op, r in rates.rates.items()})
-    assert ml.evaluate(wrong, *runs["sobol"]).median[7] > 4 * ml.evaluate(rates, *runs["sobol"]).median[7]
+    assert ml.evaluate(wrong, *runs["sobol"]).median[7] > 4 * accuracy.median[7]
 
 
 def test_tracking_drops_stale_polls_and_measures_the_device_lead(runs):
@@ -236,3 +244,11 @@ def test_clock_paces_ticks_from_its_origin_without_drift():
     clock = ml.Clock(midi, 120.0, clock=lambda: now[0], sleep=sleep)
     clock.run()
     assert clock.sent == 97 and now[0] == pytest.approx(96 * 60 / (120 * 24))
+
+
+def test_started_groups_interleaved_polls_in_observation_order():
+    data = np.zeros(5, dtype=ml.POLL)
+    data["setting"] = [2, 1, 2, 1, 2]
+    data["phase"] = [8, 5, 1, 6, 2]
+    assert [(k, p["phase"].tolist()) for k, p in ml.started(data)] == [(1, [5, 6]), (2, [1, 2])]
+    assert not ml.tracking(data[:0]).size

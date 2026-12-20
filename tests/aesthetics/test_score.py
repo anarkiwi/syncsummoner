@@ -116,3 +116,13 @@ def test_illegal_levels_are_penalized():
     legal = describe_clip(drifting(texture(rng) * 0.5 + 0.25, 8, shift=1), fps=FPS, rng=rng)
     illegal = describe_clip(drifting(np.round(texture(rng)), 8, shift=1), fps=FPS, rng=rng)
     assert score_clip(illegal, weights) < score_clip(legal, weights)
+
+
+def test_isoluminant_colour_event_is_surprising():
+    """A single colour substitution preserves BT.601 luma."""
+    rng = np.random.default_rng(17)
+    frames = np.repeat(texture(rng)[None], 16, axis=0) * 0.5 + 0.25
+    frames[-1] += np.array([0.587, -0.299, 0]) * 0.4
+    desc = describe_clip(frames, fps=FPS, rng=rng)
+    assert desc.motion.framediff_energy < 1e-10
+    assert desc.information_content[-1] > desc.information_content[0]

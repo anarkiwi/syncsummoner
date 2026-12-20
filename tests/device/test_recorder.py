@@ -442,3 +442,12 @@ def test_a_roll_asks_the_recorder_for_the_next_file_with_the_captures_both_share
     assert said == [b"roll 100 250 /t/take-01.mkv\n"]
     v4l2rec.watch_stdin(io.BytesIO(said[0]), threading.Event(), lambda *a: said.append(a))
     assert said[-1] == (100, 250, "/t/take-01.mkv"), "the recorder reads back what was asked"
+
+
+def test_nonempty_recording_with_failed_encoder_is_rejected(tmp_path):
+    path = tmp_path / "take.mkv"
+    recorder = Recorder(popen=fake_popen([], says=b"mux failed"), sleep=lambda _: None)
+    with pytest.raises(rec.RecorderError, match="exited 3.*mux failed"):
+        with recorder.recording(path) as proc:
+            path.write_bytes(b"partial")
+            proc.wait = lambda timeout=None: 3

@@ -127,7 +127,7 @@ def test_a_read_within_a_frame_of_a_landing_may_show_either_side_of_it():
 
 
 def echo_record(t0s, polls, heard):
-    """Sends of P1 at ``t0s`` (1 ms each), polls as ``(t0, t1)``, and each send's messages heard at a poll."""
+    """Sends of P1 at ``t0s``, polls as ``(t0, t1)``, and each send's messages heard at a poll."""
     sends = np.zeros(len(t0s), dtype=SEND)
     sends["t0_ns"], sends["t1_ns"], sends["param"] = t0s, np.asarray(t0s) + 1_000_000, 1
     sends["value"] = np.arange(len(t0s)) * 100
@@ -634,3 +634,16 @@ def test_windows_that_overlap_make_partners_and_clear_ones_stand_alone():
     spans = np.r_[np.ones(10, int), np.full(10, 2)]
     wide = {v.param: v for v in ev.acted_upon(out, src, np.zeros(240), frames, params, {}, spans=spans)}
     assert wide[1].partners == (2,) and wide[2].partners == (1,) and wide[1].jointly == 10
+
+
+def test_matched_changes_exclude_self_and_keep_stable_neighbours_across_blocks():
+    src = np.arange(1100, dtype=float)
+    out = src**2
+    controls = np.arange(0, 1100, 30)
+    frames = np.arange(len(src))
+    residual, spread = mt.matched_change(out, src, frames, controls, 1.0)
+    for i in (0, 1, 15, 30, 540, 1023, 1024, 1099):
+        near = sorted(set(controls.tolist()) - {i}, key=lambda j, i=i: (abs(j - i), j))[:6]
+        centre = np.median(out[near])
+        assert residual[i] == out[i] - centre
+        assert spread[i] == pytest.approx(1.4826 * np.median(np.abs(out[near] - centre)))

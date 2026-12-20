@@ -28,3 +28,5 @@ robotsofdeath/
 .bench/
 *.features.npz
 .pysayme/
+
+*.temporal.npz

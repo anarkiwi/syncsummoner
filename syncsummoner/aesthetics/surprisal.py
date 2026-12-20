@@ -1,4 +1,4 @@
-"""Information content of a scalar series under a fixed-order Markov model.
+"""Sequential prediction and a separate trainable fixed-order Markov model.
 
 The series is quantized to ``n_bins`` levels and an order-``order`` transition
 table is fitted with Laplace smoothing; surprisal is ``-log2 P(x_t | context)``.
@@ -29,9 +29,11 @@ class SurprisalModel:
         if self._edges is None:
             lo, hi = float(arr.min()), float(arr.max())
             span = hi - lo
-            self._edges = np.linspace(lo, hi, self.n_bins + 1)[1:-1] if span > 0.0 else np.empty(0)
-        if self._edges.size == 0:
-            return np.zeros(arr.size, dtype=np.int64)
+            self._edges = (
+                np.linspace(lo, hi, self.n_bins + 1)[1:-1]
+                if span > 0.0
+                else np.linspace(np.nextafter(lo, -np.inf), np.nextafter(lo, np.inf), self.n_bins - 1)
+            )
         return np.searchsorted(self._edges, arr, side="right").astype(np.int64)
 
     def _context_ids(self, symbols: np.ndarray) -> np.ndarray:
@@ -40,6 +42,10 @@ class SurprisalModel:
 
     def fit(self, series: np.ndarray) -> "SurprisalModel":
         """Estimate the transition table from a series; returns self."""
+        if not np.size(series) or not np.isfinite(series).all():
+            raise ValueError("fit needs finite training samples")
+        self._edges = None
+        self._contexts = np.empty(0, dtype=np.int64)
         symbols = self._quantize(series)
         counts = np.bincount(symbols, minlength=self.n_bins) + LAPLACE_ALPHA
         self._marginal = counts / counts.sum()
@@ -81,14 +87,56 @@ class SurprisalModel:
         return out
 
 
+def _previous(keys: np.ndarray) -> np.ndarray:
+    """Number of prior occurrences of each key, preserving temporal order within ties."""
+    order = np.argsort(keys, kind="stable")
+    start = np.r_[True, np.diff(keys[order]) != 0]
+    index = np.arange(keys.size)
+    result = np.empty_like(index)
+    result[order] = index - np.maximum.accumulate(np.where(start, index, 0))
+    return result
+
+
+def predictive_bits(symbols: np.ndarray, *, order: int, n_bins: int) -> np.ndarray:
+    """Predict before updating, backing each context off to its shorter suffix.
+
+    The marginal uses the Krichevsky-Trofimov prior. Each conditional has one
+    pseudo-observation distributed according to the shorter-context prediction.
+    """
+    x = np.asarray(symbols, dtype=np.int64).ravel()
+    if order < 0 or n_bins < 2 or np.any((x < 0) | (x >= n_bins)):
+        raise ValueError("invalid order, alphabet or symbol")
+    if not x.size:
+        return np.empty(0, np.float32)
+    prob = (_previous(x) + 0.5) / (np.arange(x.size) + n_bins / 2)
+    context = x
+    for depth in range(1, min(order + 1, x.size)):
+        _, ids = np.unique(context[:-1], return_inverse=True)
+        context = ids * n_bins + x[depth:]
+        prob[depth:] = (_previous(context) + prob[depth:]) / (_previous(ids) + 1)
+    return -np.log2(prob).astype(np.float32)
+
+
 def information_content(
-    series: np.ndarray, *, rng: np.random.Generator, order: int = 3, n_bins: int = 16
+    series: np.ndarray,
+    *,
+    rng: np.random.Generator,
+    order: int = 3,
+    n_bins: int = 16,
+    edges: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Per-sample surprisal of a series under a model fitted to that series."""
-    model = SurprisalModel(order=order, n_bins=n_bins, rng=rng).fit(series)
-    return model.information_content(series)
+    """Causal information content with fixed edges or symmetric arctangent companding."""
+    del rng
+    x = np.asarray(series, dtype=np.float64).ravel()
+    if not np.isfinite(x).all():
+        raise ValueError("expected finite observations")
+    if edges is None:
+        edges = np.tan(np.pi * (np.arange(1, n_bins) / n_bins - 0.5))
+    if np.shape(edges) != (n_bins - 1,) or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):
+        raise ValueError("need n_bins - 1 strictly increasing finite edges")
+    return predictive_bits(np.searchsorted(edges, x, side="right"), order=order, n_bins=n_bins)
 
 
 def entropy_rate(series: np.ndarray, *, rng: np.random.Generator, order: int = 3, n_bins: int = 16) -> float:
-    """Mean information content in bits per sample."""
+    """Mean predictive information content in bits per sample."""
     return float(np.mean(information_content(series, rng=rng, order=order, n_bins=n_bins)))
