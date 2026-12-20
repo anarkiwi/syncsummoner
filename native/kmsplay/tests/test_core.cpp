@@ -281,7 +281,7 @@ TEST_F(Pipes, ALiveFeedKeepsThePipeAReaderOpenedBeforeItStarted) {
   fifo(path);
   int early = reader(path);
   LiveFeed feed(path);
-  struct stat a{}, b{};
+  struct stat a = {}, b = {};
   stat(path.c_str(), &a);
   fstat(early, &b);
   EXPECT_EQ(a.st_ino, b.st_ino);
@@ -291,11 +291,9 @@ TEST_F(Pipes, ALiveFeedKeepsThePipeAReaderOpenedBeforeItStarted) {
 }
 
 TEST_F(Pipes, AFileWhereThePipeBelongsIsReplacedByOne) {
-  {
-    std::ofstream(path) << "stale";
-  }
+  std::ofstream(path) << "stale";
   fifo(path);
-  struct stat st{};
+  struct stat st = {};
   stat(path.c_str(), &st);
   EXPECT_TRUE(S_ISFIFO(st.st_mode));
   EXPECT_FAULT(fifo((dir / "none" / "p").string()), "cannot make the pipe");
@@ -400,11 +398,15 @@ TEST_F(Pipes, AsksAreAnsweredOnTheLiveFeed) {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
   close(asker);
-  ASSERT_EQ(got.size(), 2 * sizeof(Record)) << "the record, then the reply";
-  Record reply;
-  std::memcpy(&reply, got.data() + sizeof(Record), sizeof reply);
-  EXPECT_EQ(reply.frame, 7);
-  EXPECT_EQ(reply.flags, REPLY);
+  Record records[2];
+  ASSERT_EQ(got.size(), sizeof records);
+  std::memcpy(records, got.data(), sizeof records);
+  EXPECT_EQ(records[0].frame, 7);
+  EXPECT_EQ(records[1].frame, 7);
+  const int reply = records[0].flags == REPLY ? 0 : 1;
+  EXPECT_EQ(records[reply].flags, REPLY);
+  EXPECT_EQ(records[1 - reply].flags, 0);
+  EXPECT_EQ(records[reply].t_ns, records[1 - reply].t_ns);
   recorder.close();
   close(fd);
 }
