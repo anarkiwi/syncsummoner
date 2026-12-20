@@ -1,9 +1,10 @@
 """A synthetic moving picture whose motion is known on every frame, made from a seed and nothing stored.
 
-Each shot is a tileable band-limited colour noise texture under drift, spin and zoom, a scrambled Sobol
+Default shots use tileable band-limited colour noise texture under drift, spin and zoom, a scrambled Sobol
 point over :class:`Coverage`. Each frame's motion is scaled to a TI drawn afresh for it, so the picture's
 TI is white about one level and every frame is an independent sample for the follow test; frame ``k``
-depends on seed, raster and ``k``.
+depends on seed, raster and ``k``. Structured shots repeat a chart and its seeded motion,
+with labelled stillness, reversal and post-cut decay.
 """
 
 from __future__ import annotations

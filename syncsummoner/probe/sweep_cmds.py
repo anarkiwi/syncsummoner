@@ -45,14 +45,38 @@ def _timecode_cmd(args: argparse.Namespace) -> int:
     load_s = stall_guard(args.stall)
     lead, tail = session_frames(LeadIn(), config.fps, dry=False, load_s=load_s)
     source = args.source
+    if args.structured is not None:
+        if args.synthetic is None or not args.colour or args.one_texture:
+            raise ValueError(
+                "--structured requires --synthetic and --colour bw or full without --one-texture"
+            )
+        if not args.phase_frames or args.structured <= 0:
+            raise ValueError("give a positive --structured guard and --phase-frames duration")
+    elif args.phase_frames is not None or args.periods is not None:
+        raise ValueError("--phase-frames and --periods require --structured")
+    seconds = args.seconds
     if args.synthetic is not None:
         shot = {} if args.shot_frames is None else {"shot_frames": args.shot_frames}
         held = {"bw": Coverage().monochrome, "full": Coverage().full_colour}.get(args.colour)
         held = held or (Coverage().one_texture if args.one_texture else None)
         texture = {"coverage": held()} if held else {}
+        if args.structured:
+            shot.update(structured=args.structured, phase=args.phase_frames)
         source = Stimulus(seed=args.synthetic, width=config.width, height=config.height, **shot, **texture)
-        Path(f"{args.out}.stimulus.json").write_text(json.dumps(source.key(), indent=1), encoding="utf-8")
-    frames = write_timecoded(source, args.out, config=config, lead=lead, tail=tail, seconds=args.seconds)
+        if source.structured:
+            from syncsummoner.probe.regions import check_phases, guard_frames
+
+            check_phases(source.key(), guard_frames(0))
+        if args.periods is not None:
+            if args.periods < 1 or seconds is not None:
+                raise ValueError("give positive --periods instead of --seconds")
+            seconds = args.periods * source.shot_frames / config.fps
+    frames = write_timecoded(source, args.out, config=config, lead=lead, tail=tail, seconds=seconds)
+    marker = Path(f"{args.out}.stimulus.json")
+    if isinstance(source, Stimulus):
+        marker.write_text(json.dumps(source.key(), indent=1), encoding="utf-8")
+    else:
+        marker.unlink(missing_ok=True)
     print(f"{args.out}: {frames} frames, {lead} lead-in and {tail} lead-out frames, for a {load_s} s load")
     return 0
 
@@ -67,6 +91,8 @@ def _sweep_plan_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.program import model
     from syncsummoner.program.gates import Gating, cover, representatives
 
+    if stimulus_record(args.source).get("family"):
+        raise ValueError("use sweep regions for a structured stimulus")
     held = held_record(args.hold, args.program)
     frames = clip_layout(args.source).frames
     m = model(args.program)
@@ -98,12 +124,58 @@ def _sweep_plan_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
-def stimulus_shot(clip: str) -> int | None:
-    """The shot length of the stimulus ``clip`` was made from (its ``.stimulus.json``), else None."""
+def stimulus_record(clip: str) -> dict:
+    """Synthetic source description, empty for footage."""
     key = Path(f"{clip}.stimulus.json")
-    return (
-        int(json.loads(key.read_text(encoding="utf-8"))["stimulus"]["shot_frames"]) if key.is_file() else None
+    return json.loads(key.read_text(encoding="utf-8")) if key.is_file() else {}
+
+
+def _pair_cmd(args: argparse.Namespace) -> int:
+    """Verify matching structured clips and report decoded luma differences per phase."""
+    import numpy as np
+
+    from syncsummoner.compose.timecode import clip_layout
+    from syncsummoner.probe import decoded
+    from syncsummoner.probe.effects import clip_kind
+
+    records = [stimulus_record(path) for path in args.clips]
+    if any(r.get("family") != "structured-v1" for r in records):
+        raise ValueError("both clips need structured stimulus records")
+    kinds = [clip_kind(r)[0] for r in records]
+    specs = [{k: v for k, v in r["stimulus"].items() if k != "coverage"} for r in records]
+    a, b = (clip_layout(path) for path in args.clips)
+    if len(set(kinds)) != 2 or a != b or specs[0] != specs[1] or records[0]["phases"] != records[1]["phases"]:
+        raise ValueError("expected matching bw and colour clips with identical timing, seed and motion")
+    spec = decoded.Spec(strip_px=args.strip_px)
+    clips = [decoded.features(path, spec, workers=args.workers) for path in args.clips]
+    codes = np.arange(-a.lead, a.frames + a.tail) % (1 << spec.bits)
+    if not np.array_equal(clips[0].times, clips[1].times) or any(
+        not np.array_equal(c.codes, codes) for c in clips
+    ):
+        raise ValueError("frame timestamps or timecode strips disagree")
+    period = specs[0]["shot_frames"]
+    if not a.frames or a.frames % period:
+        raise ValueError("expected complete structured periods")
+    body = slice(a.lead, a.lead + a.frames)
+    samples = [c.luma[body] for c in clips]
+    colour = [np.any(c.small[body, 1:] != 128) for c in clips]
+    if colour != [k == "colour" for k in kinds]:
+        raise ValueError("decoded chroma disagrees with the stimulus records")
+    error = np.empty(a.frames)
+    for start in range(0, a.frames, period):
+        span = slice(start, start + period)
+        error[span] = np.abs(samples[0][span].astype(np.int16) - samples[1][span]).mean(axis=(1, 2))
+    per_phase = {
+        name: float(error.reshape(-1, period)[:, start:end].mean())
+        for name, (start, end) in records[0]["phases"].items()
+    }
+    print(
+        json.dumps(
+            {"clips": dict(zip(kinds, args.clips)), "periods": a.frames // period, "luma_mae": per_phase},
+            indent=2,
+        )
     )
+    return 0
 
 
 def bar_edges(source: str, audio: str | None, shot: int | None, fps: float) -> Any:
@@ -135,6 +207,28 @@ def downbeat_frames(audio: str, fps: float) -> Any:
     return np.rint(downbeat_times(beats, env, sr / hop) * fps).astype(np.int64)
 
 
+def _region_source(args: argparse.Namespace, config: Any, settle: int) -> tuple:
+    """Use synthetic shot geometry directly, decoding activity only for real footage."""
+    from syncsummoner.compose.timecode import clip_layout
+    from syncsummoner.probe import decoded
+    from syncsummoner.probe.regions import check_phases, guard_frames
+
+    ti = None
+    layout = clip_layout(args.source)
+    record_key = stimulus_record(args.source)
+    shot = int(record_key["stimulus"]["shot_frames"]) if record_key else None
+    if shot is None:
+        clip = decoded.features(args.source, decoded.Spec.of(config), workers=args.workers)
+        ti = clip_ti(clip.luma, layout.lead, layout.tail)
+    edges = bar_edges(args.source, args.audio, shot, config.fps)
+    guard = guard_frames(settle)
+    structured = record_key.get("family") == "structured-v1"
+    if structured:
+        check_phases(record_key, guard)
+        guard = record_key["phases"]["settle"][1]
+    return layout.frames, shot, ti, edges, guard, record_key if structured else {}
+
+
 def _sweep_regions_cmd(args: argparse.Namespace) -> int:
     """Plan a program's region sweep: Sobol settings in each regime, each held as the follow test needs."""
     import numpy as np
@@ -143,9 +237,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.compose import relocks
     from syncsummoner.compose.session import session_frames
     from syncsummoner.compose.render import RenderConfig
-    from syncsummoner.compose.timecode import clip_layout
     from syncsummoner.device.profile import PARAM_COUNT
-    from syncsummoner.probe import decoded
     from syncsummoner.probe.locked import joint, write_plan
     from syncsummoner.probe.regions import (
         allot,
@@ -153,7 +245,6 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         design,
         distinct,
         fill,
-        guard_frames,
         region_dims,
         regimes,
         second_order,
@@ -171,12 +262,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         else {"program": args.program, "settle": 0, "measured": False}
     )
     record = json.loads(Path(args.cover).read_text(encoding="utf-8"))
-    clip = decoded.features(args.source, decoded.Spec.of(config), workers=args.workers)
-    layout = clip_layout(args.source)
-    ti = clip_ti(clip.luma, layout.lead, layout.tail)
-    shot = stimulus_shot(args.source)
-    edges = bar_edges(args.source, args.audio, shot, config.fps)
-    guard = guard_frames(int(held["settle"]))
+    frames, shot, ti, edges, guard, structured = _region_source(args, config, int(held["settle"]))
     m = model(args.program)
     ends = session_frames(relocks.lead_in(args.program), config.fps, dry=m.bypass() is not None)
     overhead_s = sum(ends) / config.fps + config.tail_s
@@ -203,7 +289,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         )
         limit = sum(counts) + len(extra)
         placed = (
-            shot_slots(shot, layout.frames, guard=guard, limit=limit)
+            shot_slots(shot, frames, guard=guard, limit=limit)
             if shot is not None
             else slots(ti, edges, guard=guard, overhead_s=overhead_s, fps=config.fps, limit=limit)
         )
@@ -228,6 +314,7 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         "hold_frames": {"min": int(hold.min()), "median": float(np.median(hold)), "max": int(hold.max())},
         "budget_s": args.budget_s,
         "shot_frames": shot,
+        **({"structured": structured} if structured else {}),
         "rig_s": float(sum(c.frames for c in chunks) / config.fps + overhead_s),
         "seed": args.seed,
     }
@@ -253,6 +340,17 @@ def take_path(directory: str | Path, program: str, chunk: int) -> Path:
     return naming.take_path(directory, slug(program), chunk)
 
 
+def _structured(said: dict) -> dict:
+    """Check the planned structured stimulus against the clip played on the rig."""
+    from syncsummoner.probe.locked import SweepError
+
+    key = stimulus_record(said["source"])
+    planned = (said.get("regions") or {}).get("structured", {})
+    if planned != (key if key.get("family") == "structured-v1" else {}):
+        raise SweepError("structured stimulus changed or missing from plan; run sweep regions again")
+    return planned
+
+
 def capture_plan(plan: str | Path, config: Any, chunk: int | None = None, attempt: int = 1) -> list[dict]:
     """Capture a plan's chunks back to back as one session, or one chunk alone, beside the plan.
 
@@ -261,6 +359,7 @@ def capture_plan(plan: str | Path, config: Any, chunk: int | None = None, attemp
     from syncsummoner.probe.locked import capture, read_plan
 
     chunks, said = read_plan(plan)
+    _structured(said)
     picked = range(len(chunks)) if chunk is None else [chunk]
     outs = [take_path(Path(plan).parent, said["program"], k) for k in picked]
     records = capture(config, [chunks[k] for k in picked], outs, program=said["program"], clip=said["source"])
@@ -371,6 +470,10 @@ def collect_plan(
         picked, settle = replace(chunks[chunk], settle=int(settle["frames"])), dict(settle)
     else:
         picked, settle = settled_by(chunks[chunk], said["program"], hold, str(plan), measured=measured)
+    if key := _structured(said):
+        from syncsummoner.probe.regions import check_phases, guard_frames
+
+        check_phases(key, guard_frames(picked.settle))
     return collect(take, picked, clip=said["source"], config=config, workers=workers, settle=settle)
 
 
@@ -426,6 +529,7 @@ def commit_plan(
     from syncsummoner.probe.locked import commit_sweep, read_plan
 
     chunks, said = read_plan(plan)
+    structured = _structured(said)
     program = said["program"]
     takes = [take_path(Path(plan).parent, program, k) for k in range(len(chunks))]
     unmeasured = [str(t) for t in takes if not settle_measured(t)]
@@ -460,6 +564,7 @@ def commit_plan(
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     total = int(decoded.features(clip, decoded.Spec.of(config)).small.shape[0])
     stimulus = {
+        **structured,
         "kind": "footage",
         "clip": clip.name,
         "sha256": digest,
@@ -522,6 +627,14 @@ def _add_timecode(probe_sub: Any) -> Any:
     stamp.add_argument(
         "--synthetic", type=int, metavar="SEED", help="a synthetic moving stimulus from this seed"
     )
+    stamp.add_argument(
+        "--structured",
+        type=int,
+        metavar="GUARD",
+        help="repeat a structured chart with GUARD frames for writes and settling",
+    )
+    stamp.add_argument("--phase-frames", type=int, help="duration of each still and post-cut interval")
+    stamp.add_argument("--periods", type=int, help="number of complete structured shots")
     stamp.add_argument("--seconds", type=float, help="the clip's length; a stimulus needs one")
     stamp.add_argument(
         "--shot-frames", type=int, help="a stimulus's shot length; each sweep setting spans whole shots"
@@ -536,6 +649,11 @@ def _add_timecode(probe_sub: Any) -> Any:
     )
     stamp.add_argument("--out", required=True, help="the timecoded clip to write")
     stamp.set_defaults(func=_timecode_cmd)
+    pair = probe_sub.add_parser("pair", help="verify paired structured clips and compare decoded luma")
+    pair.add_argument("clips", nargs=2)
+    pair.add_argument("--strip-px", type=int, default=8)
+    pair.add_argument("--workers", type=int)
+    pair.set_defaults(func=_pair_cmd)
     return stamp
 
 

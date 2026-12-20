@@ -176,13 +176,13 @@ def archived_effects(profiles: str | Path, program: str, kind: str) -> list[dict
 
 
 def plan_kind(plan: str | Path) -> str:
-    """The clip kind, ``bw`` or ``colour``, of the clip a sweep plan plays."""
+    """The profile key for the stimulus a sweep plan plays."""
     # pylint: disable=import-outside-toplevel
-    from syncsummoner.probe.effects import clip_kind, stimulus_record
+    from syncsummoner.probe.effects import profile_kind, stimulus_record
     from syncsummoner.probe.locked import read_plan
 
     source = str(read_plan(plan)[1]["source"])
-    return clip_kind(stimulus_record(Path(plan).parent, {"clip": Path(source).name, "source": source}))[0]
+    return profile_kind(stimulus_record(Path(plan).parent, {"clip": Path(source).name, "source": source}))
 
 
 def workspace(run: str | Path, work: str | Path | None) -> Path:
