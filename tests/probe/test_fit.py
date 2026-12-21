@@ -511,3 +511,19 @@ def test_a_refit_profile_keeps_the_effects_of_the_one_it_replaces(tmp_path, prof
     profile.effects = {}
     fit.save_profile(profile, path)
     assert not fit.load_profile(path).effects
+
+
+def test_checked_effects_are_bound_to_the_program_and_firmware(tmp_path, profile):
+    """A new program key or firmware invalidates checked measurements during a refit."""
+    path = tmp_path / "profile.yaml"
+    for field in ("firmware", "archive_key"):
+        profile.archive_key = "recorded"
+        profile.effects = {"bw": {"repeatability": {"runs": 2}}}
+        fit.save_profile(profile, path)
+        profile.effects = {}
+        fit.save_profile(profile, path, carry_effects=True)
+        assert "bw" in profile.effects
+        profile.effects = {}
+        setattr(profile, field, "other")
+        fit.save_profile(profile, path, carry_effects=True)
+        assert not fit.load_profile(path).effects

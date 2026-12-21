@@ -539,7 +539,15 @@ def fit_profile(
 def save_profile(profile, path, *, carry_effects=False):
     """Write a profile as versioned YAML; with ``carry_effects``, effects already at ``path`` are kept."""
     if carry_effects and not profile.effects and Path(path).is_file():
-        profile.effects = load_profile(path).effects
+        previous = load_profile(path)
+        same = (previous.program, previous.firmware, previous.archive_key) == (
+            profile.program,
+            profile.firmware,
+            profile.archive_key,
+        )
+        profile.effects = {
+            kind: entry for kind, entry in previous.effects.items() if same or "repeatability" not in entry
+        }
     payload = {"schema_version": PROFILE_SCHEMA_VERSION, "profile": profile.to_dict()}
     Path(path).write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
 

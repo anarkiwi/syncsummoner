@@ -158,3 +158,49 @@ share decreases over time, so a very late switch may take longer to track.
 When audio is supplied, compare `switching_audio` with `audio` on the same
 beat grid. Neither report changes planner weights. See the
 [hardware comparison](pilot/temporal.md#adaptive-prediction).
+
+## Repeatability before composition
+
+For a history-dependent program, record the same sweep under separate
+program loads. Keep the clip, schedule, firmware and rig settings fixed.
+Commit each run to a separate archive. Use the first as the profile source
+and supply the others to `probe effects`. For example, with a colour E2 sweep
+
+```sh
+program=czartroniks/Feedback
+syncsummoner probe refit --archive first/archive --holds holds \
+  --program "$program" --out profiles
+syncsummoner probe effects --program "$program" --profiles profiles \
+  --archive first/archive --repeat-archive second/archive
+syncsummoner compose source.mkv --audio track.flac --profiles profiles \
+  --kind colour --require-repeat "$program" -o score.yaml
+```
+
+Repeat `--repeat-archive` for more independent runs. For fixed or structured
+stimuli pass the exact reported kind to `compose --kind`. Use a current
+refit to record the archive key. A program key or firmware change invalidates
+checked effects on refit. A single-run effects command cannot overwrite a
+checked entry. Use distinct profiles for independent experiments.
+
+The checker verifies program key, environment, format and source digest,
+rejects reused recording files, and matches setpoint IDs, parameter vectors
+and consecutive source windows. Ambiguous assignments fail the comparison.
+Distinct file digests cannot prove independent hardware loads. Keep the
+capture logs. A missing or mismatched exposure requires a corrected sweep.
+
+The primary measurements and safety summary stay intact. Read
+`repeatability.accepted` for the eligible setpoint count. Failure records
+identify the zero-based run, setpoint and flags. Any blank, static, flashing
+or red-flashing exposure excludes **all** occurrences of its parameter
+vector in that entry. A complete comparison with no survivors stores the
+exclusions and exits unsuccessfully. The per-setting report includes the
+intensity range and the span of within-run midranks divided by the number
+of settings minus one, zero for a singleton. Inspect rank movement separately.
+Acceptance certifies consistent picture checks on these exposures only.
+
+Checked entries always exclude rejected settings before computing planner
+quantiles. Repeat `--require-repeat` for each full program name or use
+`--require-repeat all` to exclude unverified profiles. Programs without a
+checked entry for the chosen stimulus are then unavailable for that request.
+Other programs keep their usual eligibility. The requirement selects
+eligible programs without forcing any particular one into the score.

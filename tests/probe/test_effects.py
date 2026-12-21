@@ -273,3 +273,83 @@ def test_structured_static_uses_motion_but_flashes_include_the_still_interval():
     del reader.rows[16]
     with pytest.raises(ValueError, match="motion window"):
         fx.program_effects(Archive(reader), "p", clip, stream=captures)
+
+
+def _repeat_archive(directory, recording):
+    from syncsummoner.device.playout import file_digest
+    from syncsummoner.probe.archive import ARCHIVE_SCHEMA_VERSION, CAPTURE_PIX_FMT, FrameArchive
+
+    directory.mkdir()
+    video, data, marker = FrameArchive(directory).paths("P")
+    video.write_bytes(recording)
+    data.touch()
+    clip = directory / "clip.mkv"
+    clip.write_bytes(b"common")
+    (directory / "clip.mkv.stimulus.json").write_text(
+        json.dumps({"stimulus": {"coverage": {"saturation": [0, 0]}}})
+    )
+    meta = {
+        "program": "P",
+        "pix_fmt": CAPTURE_PIX_FMT,
+        "schema_version": ARCHIVE_SCHEMA_VERSION,
+        "key_digest": "same",
+        "key_kind": "content_env",
+        "width": W,
+        "height": H,
+        "fps": 30,
+        "environment": {"firmware": "fw"},
+        "stimulus": {"clip": clip.name, "source": str(clip), "strip_px": 8, "sha256": file_digest(clip)},
+    }
+    marker.write_text(json.dumps(meta))
+    return meta
+
+
+@pytest.mark.parametrize("all_static", [True, False])
+def test_checked_effects_preserve_primary_and_block_unsafe_repeats(tmp_path, monkeypatch, capsys, all_static):
+    a, b = tmp_path / "a", tmp_path / "b"
+    meta = _repeat_archive(a, b"first")
+    _repeat_archive(b, b"second")
+    path = tmp_path / "P.yaml"
+    save_profile(ProgramProfile("P", "fw", "a", Source.HW, archive_key="same"), path)
+
+    def measure(directory, *_args, **_kwargs):
+        rows = [
+            {
+                **setting(i, [i] * 12, 0.1 * i, static=Path(directory) == b and (i == 0 or all_static)),
+                "window": [10 * i, 10 * i + 9],
+            }
+            for i in range(2)
+        ]
+        return {"P": (meta["stimulus"], rows)}
+
+    monkeypatch.setattr(fx, "measure", measure)
+    args = ["probe", "effects", "--archive", str(a), "--profiles", str(tmp_path)]
+    assert cli.main(args + ["--repeat-archive", str(b)]) == int(all_static)
+    entry = load_profile(path).effects["bw"]
+    report = json.loads(capsys.readouterr().out)["repeatability"]
+    assert entry["repeatability"] == report
+    assert report["accepted"] == int(not all_static)
+    assert report["failures"][0] == {"run": 1, "setpoint": 0, "flags": ["static"]}
+    assert entry["settings"][0]["safe"]
+    assert not fx.lookup(entry["settings"], [0] * 12)["safe"]
+    before = path.read_bytes()
+    assert cli.main(args) == 1
+    assert path.read_bytes() == before
+
+
+def test_repeat_archives_must_be_independent_and_matched(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _repeat_archive(a, b"same")
+    meta = _repeat_archive(b, b"same")
+    with pytest.raises(ValueError, match="repeated recording"):
+        fx.repeatability.provenance([a, b], None)
+    with pytest.raises(ValueError, match="missing repeat"):
+        fx.repeatability.provenance([a, b], ["unknown"])
+    marker = fx.FrameArchive(b).paths("P")[2]
+    meta["environment"]["firmware"] = "different"
+    marker.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="environment"):
+        fx.repeatability.provenance([a, b], None)
+    (b / "clip.mkv").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="digest"):
+        fx.repeatability.provenance([a, b], None)

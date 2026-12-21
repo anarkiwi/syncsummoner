@@ -420,6 +420,7 @@ def replay_program(
             if specs is None:
                 notes.append(f"{program}: no program info archived, so parameters stay unnamed")
         profile = fit_profile(records, specs=specs, settle=settle)
+        profile.archive_key = reader.meta.get("key_digest", "")
     return Replayed(records, profile, found, notes)
 
 

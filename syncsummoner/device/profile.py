@@ -105,8 +105,7 @@ class ParamSpec:
     values: list[int] = field(default_factory=list)
     #: Measured value of each proxy metric at each visited setpoint, parallel to ``values``.
     measured: dict[str, list[float]] = field(default_factory=dict)
-    #: Effect on the driving metric in units of measurement noise; below 1 the
-    #: parameter moves that metric less than the rig's own repeatability.
+    #: Effect on the driving metric in units of measurement noise.
     sensitivity: float = 0.0
     monotonic: bool = False
     dead_zone: tuple[int, int] | None = None
@@ -246,6 +245,7 @@ class ProgramProfile:
     binary_hash: str = ""
     #: Each measured setting's intensity and safety, by the clip's colour (``probe effects``).
     effects: dict[str, Any] = field(default_factory=dict)
+    archive_key: str = ""
 
     def by_axis(self, axis: Axis) -> list[ParamSpec]:
         """Parameters assigned to a canonical axis, so gestures stay program-agnostic."""
@@ -279,6 +279,7 @@ class ProgramProfile:
             registered=float(data.get("registered", 0.0)),
             binary_hash=str(data.get("binary_hash", "")),
             effects=dict(data.get("effects") or {}),
+            archive_key=str(data.get("archive_key", "")),
         )
 
 

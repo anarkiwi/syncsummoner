@@ -360,7 +360,7 @@ def take_path(directory: str | Path, program: str, chunk: int) -> Path:
     return naming.take_path(directory, slug(program), chunk)
 
 
-def _structured(said: dict) -> dict:
+def _structured(said: dict, settle: int | None = None) -> dict:
     """Check the planned structured stimulus against the clip played on the rig."""
     from syncsummoner.probe.locked import SweepError
 
@@ -368,6 +368,16 @@ def _structured(said: dict) -> dict:
     planned = (said.get("regions") or {}).get("structured", {})
     if planned != (key if key.get("family") else {}):
         raise SweepError("structured stimulus changed or missing from plan; run sweep regions again")
+    if planned and settle is not None:
+        from syncsummoner.probe.regions import check_phases, guard_frames
+
+        required = guard_frames(settle)
+        if planned["family"] == "fixed-v1":
+            guard = said["regions"].get("guard_frames")
+            if not isinstance(guard, int) or guard < required:
+                raise SweepError(f"fixed shot needs a guard of at least {required} frames")
+        else:
+            check_phases(planned, required)
     return planned
 
 
@@ -379,8 +389,8 @@ def capture_plan(plan: str | Path, config: Any, chunk: int | None = None, attemp
     from syncsummoner.probe.locked import capture, read_plan
 
     chunks, said = read_plan(plan)
-    _structured(said)
     picked = range(len(chunks)) if chunk is None else [chunk]
+    _structured(said, max(chunks[k].settle for k in picked))
     outs = [take_path(Path(plan).parent, said["program"], k) for k in picked]
     records = capture(config, [chunks[k] for k in picked], outs, program=said["program"], clip=said["source"])
     for k, out, record in zip(picked, outs, records):
@@ -490,17 +500,7 @@ def collect_plan(
         picked, settle = replace(chunks[chunk], settle=int(settle["frames"])), dict(settle)
     else:
         picked, settle = settled_by(chunks[chunk], said["program"], hold, str(plan), measured=measured)
-    if key := _structured(said):
-        from syncsummoner.probe.regions import check_phases, guard_frames
-
-        required = guard_frames(picked.settle)
-        if key["family"] == "fixed-v1":
-            if required > said["regions"]["guard_frames"]:
-                from syncsummoner.probe.locked import SweepError
-
-                raise SweepError(f"fixed shot needs a guard of at least {required} frames")
-        else:
-            check_phases(key, required)
+    _structured(said, picked.settle)
     return collect(take, picked, clip=said["source"], config=config, workers=workers, settle=settle)
 
 

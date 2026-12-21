@@ -78,3 +78,20 @@ def test_matching_duplicate_setpoints_are_still_ambiguous():
     repeated = [exposure(1, 50, 0.2), exposure(1, 50, 0.3)]
     with pytest.raises(ValueError):
         assess([repeated, deepcopy(repeated)])
+
+
+def test_rank_span_uses_midrank_and_keeps_safety_separate():
+    primary = [exposure(i, i, v) for i, v in enumerate([0.1, 0.1, 0.5])]
+    repeat = [exposure(i, i, v) for i, v in enumerate([0.5, 0.3, 0.1])]
+    summary, rows = assess([primary, repeat])
+    assert [s["repeatability"]["rank_span"] for s in rows] == [0.75, 0.25, 1.0]
+    assert summary["mean_rank_span"] == pytest.approx(2 / 3)
+    assert summary["accepted"] == 3
+
+
+def test_ambiguous_or_nonfinite_exposure_cannot_support_a_repeat():
+    row = exposure(1, 21, 0.1)
+    with pytest.raises(ValueError, match="ambiguous"):
+        assess([[row], [{**row, "ambiguous": True}]])
+    with pytest.raises(ValueError, match="nonfinite"):
+        assess([[row], [{**row, "intensity": float("nan")}]])

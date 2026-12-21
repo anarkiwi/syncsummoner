@@ -156,3 +156,24 @@ Short switching scored 2.049. Resetting at each excerpt left 2,112
 transitions and gave 2.066, 2.080 and 2.054 respectively. These evaluations
 reuse the original scenes. A predictable static interval can lower surprise
 while failing the picture check. Keep prediction separate from acceptance.
+
+## Checked Feedback profile
+
+Two independent 1080p30 loads on firmware 1.0.2 played the same colour
+fixed shot (seed 4, shot 8, 45 frames, 24 periods). Each load used two
+passes over settings 0–5, holding each for two periods. Both 1,080-frame
+sweeps passed attribution with 58 writes on time per load. The rig returned
+to its Passthru baseline. The first plan omitted its guard field. Collection
+resumed from that recording after restoring the planned 14-frame guard.
+
+The [repeatability check](../temporal.md#repeatability-before-composition)
+found identical flags in both loads. Setting 3 screened static and 4
+screened flashing in both passes. Setting 2 screened flashing in the first
+pass only. Each load had seven individually safe exposures out of twelve.
+The planner admitted six, covering settings 0, 1 and 5. Mean normalized
+rank span was 0.061. These flags apply to this stimulus and schedule.
+
+Replaying the preceding film measurements separately excluded settings
+2 and 3 on colour, and 3 on near-monochrome. Repeating a setting within a
+run and changing the input both exposed failures that comparisons between
+identical runs alone would miss.
