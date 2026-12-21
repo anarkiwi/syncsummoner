@@ -413,7 +413,13 @@ def save_rows(take: str | Path, rows: Sequence[FrameRow]) -> Path:
 
 
 def capture(
-    config: Any, chunks: Sequence[Chunk], outs: Sequence[str | Path], *, program: str, clip: str | Path
+    config: Any,
+    chunks: Sequence[Chunk],
+    outs: Sequence[str | Path],
+    *,
+    program: str,
+    clip: str | Path,
+    full_lead: bool = False,
 ) -> list[dict]:  # pragma: no cover - needs the rig
     """Record the chunks as one session of ``program`` on the clip; per take, its device state and any fault.
 
@@ -463,6 +469,7 @@ def capture(
                 working=lambda _info: {},
                 load=load,
                 clip=clip_layout(clip),
+                full_lead=full_lead,
             )
             rig.transport.verify_cc_map()
             require_signal(rig.transport, when="as the sweep ended", program=program, timing=config.timing)

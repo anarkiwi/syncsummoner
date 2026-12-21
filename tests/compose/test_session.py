@@ -112,6 +112,9 @@ def test_a_clip_holds_a_lead_in_no_longer_than_its_own_and_a_lead_out_for_passth
     assert SS.clip_frames(LEAD_IN, FPS, ClipLayout(least - 1, 30, 0), dry=False) == (least, tail)
     dry = SS.session_frames(LEAD_IN, FPS, dry=True)
     assert SS.clip_frames(LEAD_IN, FPS, ClipLayout(1, 30, 0), dry=True) == dry
+    assert SS.clip_frames(LEAD_IN, FPS, ClipLayout(1, 30, 0), dry=True, full_lead=True) == dry
+    assert SS.clip_frames(LEAD_IN, FPS, ClipLayout(roomy, 30, 0), dry=True, full_lead=True) == (roomy, dry[1])
+    assert SS.clip_frames(LEAD_IN, FPS, ClipLayout(roomy, 30, 0), dry=False, full_lead=True) == (roomy, tail)
 
 
 def test_a_slow_load_on_record_leaves_a_session_on_its_clip(monkeypatch, simulate, tmp_path):

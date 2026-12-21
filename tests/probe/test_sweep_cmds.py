@@ -267,7 +267,8 @@ def test_sweep_capture_passes_the_stall_guard_and_keeps_each_attempt(tmp_path, m
     plan, chunks = sweep_dir(tmp_path)
     seen = {}
 
-    def capture(config, picked, outs, *, program, clip):
+    def capture(config, picked, outs, *, program, clip, full_lead):
+        seen["full_lead"] = full_lead
         seen.update(stall=config.stall_s, frames=[c.frames for c in picked], program=program, clip=clip)
         return [{"fault": "LeadInTimeError: late"} for _ in outs]
 
@@ -275,6 +276,7 @@ def test_sweep_capture_passes_the_stall_guard_and_keeps_each_attempt(tmp_path, m
     argv = ["--stall", "40", "probe", "sweep", "capture", str(plan), "--chunk", "0", "--attempt", "2"]
     assert cli.main(argv) == 2
     assert seen == {
+        "full_lead": False,
         "stall": 40.0,
         "frames": [chunks[0].frames],
         "program": "p",
@@ -282,6 +284,12 @@ def test_sweep_capture_passes_the_stall_guard_and_keeps_each_attempt(tmp_path, m
     }
     meta = json.loads((tmp_path / "take-p-00.mkv.meta.json").read_text())
     assert meta == {"attempt-2": {"fault": "LeadInTimeError: late"}}
+    assert cli.main([*argv[:-1], "3"]) == 2
+    assert seen["full_lead"] is True
+    meta["attempt-4"] = {"fault": "TakeFaultError: missing frames"}
+    (tmp_path / "take-p-00.mkv.meta.json").write_text(json.dumps(meta))
+    assert cli.main([*argv[:-1], "5"]) == 2
+    assert seen["full_lead"] is False
 
 
 def test_commit_refuses_rows_that_waited_no_measured_settle(tmp_path, monkeypatch):

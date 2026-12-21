@@ -202,7 +202,6 @@ Feedback had 24 recursive RAMs. Teletect PixSort had 22 among 26 video
 RAMs. Pinwheel and YUV Phaser were buffered, with two and fifteen RAMs
 respectively. Isotherm, YUV Amplifier and Passthru had no detected video
 RAM path. Applying the repeat requirement to the checked Feedback profile
-retained setpoints 0, 1, 5, 6, 7 and 11. Only Feedback in this comparison
-had a matched pair of independent fixed-shot captures. Check representatives
-from all three groups on hardware before using structural class to estimate
-repeat failure rates.
+retained setpoints 0, 1, 5, 6, 7 and 11.
+The [matched hardware pilot](memory.md) compares representatives of all
+three groups across passes and independent loads.
