@@ -281,6 +281,56 @@ def test_probe_archive_fails_fast_with_no_ffmpeg_and_never_touches_the_rig(monke
     assert cli.main(["probe", "archive", "--out", str(tmp_path)]) == 1
 
 
+def test_repeat_audit_scopes_rules_to_available_profiles(monkeypatch, tmp_path):
+    audit = tmp_path / "audit.json"
+    statuses = {
+        "a": "none",
+        "b": "buffered",
+        "c": "recursive",
+        "d": "unknown",
+        "e": "none",
+        "absent": "recursive",
+    }
+    rows = [{"program": name, "status": status, "bitstream": "digest"} for name, status in statuses.items()]
+    del rows[3]["bitstream"]
+    audit.write_text(json.dumps({"config": "hd_hdmi", "programs": rows}), encoding="utf-8")
+    monkeypatch.setattr(cli, "_profiles_in", lambda _: dict.fromkeys("abcdef"))
+    monkeypatch.setattr("syncsummoner.compose.features.analyze", lambda *a, **kw: None)
+    seen = {}
+
+    def search(*_, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(layers=[], duration=1, save=lambda path: None)
+
+    monkeypatch.setattr("syncsummoner.compose.planner.search", search)
+    assert cli.main(["compose", "clip", "--repeat-audit", str(audit), "--require-repeat", "e"]) == 0
+    assert seen["require_repeat"] == ["c", "d", "e", "f"]
+
+
+def test_repeat_audit_rejects_invalid_or_ambiguous_records(tmp_path):
+    audit = tmp_path / "audit.json"
+    row = {"program": "a", "status": "none", "bitstream": "digest"}
+    for invalid in [
+        None,
+        {},
+        [None],
+        [{"program": "p"}],
+        [dict(row, status="other")],
+        [dict(row, bitstream=2)],
+        [row, row],
+    ]:
+        audit.write_text(json.dumps({"config": "hd_hdmi", "programs": invalid}), encoding="utf-8")
+        with pytest.raises(ValueError, match="repeat-audit"):
+            cli._repeat_audit(audit, {})
+    for raw in [
+        '{"config":"sd_hdmi","programs":[]}',
+        '{"config":"hd_hdmi","programs":[{"status":"unknown","status":"none"}]}',
+    ]:
+        audit.write_text(raw, encoding="utf-8")
+        with pytest.raises(ValueError, match="repeat-audit"):
+            cli._repeat_audit(audit, {})
+
+
 def test_compose_passes_the_curve_through(monkeypatch, tmp_path):
     goals = tmp_path / "targets.json"
     goals.write_text('{"structure":[0.25]}', encoding="utf-8")
