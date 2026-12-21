@@ -18,6 +18,7 @@ robotsofdeath/
 .claude/
 .rig/
 *.mkv
+*.ssr
 *.mov
 *.mp4
 *.yuv

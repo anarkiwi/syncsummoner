@@ -11,7 +11,7 @@ namespace kmsplay {
 using Status = nlohmann::ordered_json;
 
 struct Args {
-  std::optional<std::string> clip, frames, live, ask;
+  std::optional<std::string> clip, frames, raster, live, ask;
   Rate fps;
   bool loop = false;
   std::vector<Span> spans;

@@ -15,6 +15,7 @@ std::variant<Args, int> parse_args(int argc, const char *const *argv) {
   CLI::App app{"Vsync-locked clip player for a DRM/KMS display"};
   auto *source = app.add_option_group("source");
   source->add_option("--clip", args.clip, "clip to decode");
+  source->add_option("--raster", args.raster, "RGB565 raster recipe");
   source->add_option("--frames", args.frames, "directory of raw frame.* files");
   source->require_option(1);
   std::string fps, spans;
@@ -38,6 +39,8 @@ std::variant<Args, int> parse_args(int argc, const char *const *argv) {
   try {
     app.parse(argc, argv);
     args.fps = parse_rate(fps);
+    if (args.raster && args.loop)
+      throw std::invalid_argument("--raster does not loop");
     if (!spans.empty()) {
       args.spans = parse_spans(spans);
     }

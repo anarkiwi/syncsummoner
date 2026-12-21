@@ -217,6 +217,71 @@ TEST(Decoder, ASoughtSpanDecodesTheFramesAFullDecodeTrimsTo) {
   std::filesystem::remove_all(dir);
 }
 
+class Raster : public testing::Test {
+protected:
+  std::string path = (std::filesystem::temp_directory_path() /
+                      ("kmsplay-raster-" + std::to_string(getpid())))
+                         .string();
+  std::string bytes = "SSRAST01";
+  std::string first, second;
+
+  void SetUp() override {
+    uint32_t words[] = {25, 4, 2, 1, 4, 2, 1, 0, 0, 1, 1, 0, 24, 1, 0};
+    bytes.append(reinterpret_cast<const char *>(words), sizeof words);
+    for (int i = 0; i < 100; ++i) {
+      first += char(i);
+      second += char(100 + i);
+    }
+    bytes += first + second;
+    save(bytes);
+  }
+  void save(const std::string &data) const {
+    std::ofstream(path, std::ios::binary) << data;
+  }
+  void TearDown() override { std::filesystem::remove(path); }
+};
+
+TEST_F(Raster, RollsEachRowIndependentlyAndKeepsCodesAcrossSpans) {
+  RasterSource full(path, 25, 4);
+  auto frames = all(full, 200);
+  ASSERT_EQ(frames.size(), 4u);
+  EXPECT_EQ(frames[0].substr(0, 100), first);
+  EXPECT_EQ(frames[1].substr(0, 100),
+            second.substr(2, 48) + second.substr(0, 2) + second.substr(52) +
+                second.substr(50, 2));
+  EXPECT_EQ(frames[2].substr(0, 100),
+            first.substr(48, 2) + first.substr(0, 48) + first.substr(98) +
+                first.substr(50, 48));
+  EXPECT_EQ(frames[3].substr(0, 100), second);
+  const std::string white(2, char(255));
+  const std::vector<std::string> strips = {
+      std::string(6, char(255)) + std::string(44, 0),
+      white + std::string(48, 0), white + std::string(46, 0) + white,
+      white + std::string(42, 0) + std::string(6, char(255))};
+  for (size_t i = 0; i < strips.size(); ++i)
+    EXPECT_EQ(frames[i].substr(100), strips[i] + strips[i]);
+  RasterSource spans(path, 25, 4, {{2, 4}, {0, 1}, {3, 4}});
+  EXPECT_EQ(all(spans, 200), (std::vector<std::string>{frames[2], frames[3],
+                                                       frames[0], frames[3]}));
+}
+
+TEST_F(Raster, RejectsInvalidRecipesBeforeRendering) {
+  EXPECT_THROW(RasterSource(path, 24, 4), Fault);
+  EXPECT_THROW(RasterSource(path, 25, 4, {{0, 5}}), Fault);
+  for (auto [offset, value] : std::vector<std::pair<size_t, int>>{
+           {0, 'Z'}, {16, 4}, {32, 3}, {36, 2}, {40, 25}}) {
+    auto bad = bytes;
+    bad[offset] = char(value);
+    save(bad);
+    EXPECT_THROW(RasterSource(path, 25, 4), Fault) << offset;
+  }
+  for (auto &bad : {bytes.substr(0, 9), bytes.substr(0, 36),
+                    bytes.substr(0, bytes.size() - 1), bytes + "x"}) {
+    save(bad);
+    EXPECT_THROW(RasterSource(path, 25, 4), Fault);
+  }
+}
+
 TEST(DirFrames, CycleWhenLooping) {
   auto dir = std::filesystem::temp_directory_path() /
              ("kmsplay-dir-" + std::to_string(getpid()));

@@ -85,10 +85,29 @@ def _timecode_cmd(args: argparse.Namespace) -> int:
             if args.periods < 1 or seconds is not None:
                 raise ValueError("give positive --periods instead of --seconds")
             seconds = args.periods * source.shot_frames / config.fps
-    frames = write_timecoded(source, args.out, config=config, lead=lead, tail=tail, seconds=seconds)
+    record = source.key() if isinstance(source, Stimulus) else {}
+    if Path(args.out).suffix == ".ssr":
+        from syncsummoner.compose.timecode import write_chart
+
+        if not args.structured or not args.periods:
+            raise ValueError(".ssr needs --structured and --periods")
+        frames = write_chart(
+            source,
+            Path(args.out),
+            config=config,
+            periods=args.periods,
+            lead=lead,
+            tail=tail,
+            predecessor_seed=args.predecessor_seed,
+        )
+        record["raster"] = {"version": 1, "predecessor_seed": args.predecessor_seed}
+    else:
+        if args.predecessor_seed is not None:
+            raise ValueError("--predecessor-seed requires .ssr output")
+        frames = write_timecoded(source, args.out, config=config, lead=lead, tail=tail, seconds=seconds)
     marker = Path(f"{args.out}.stimulus.json")
     if isinstance(source, Stimulus):
-        marker.write_text(json.dumps(source.key(), indent=1), encoding="utf-8")
+        marker.write_text(json.dumps(record, indent=1), encoding="utf-8")
     else:
         marker.unlink(missing_ok=True)
     print(f"{args.out}: {frames} frames, {lead} lead-in and {tail} lead-out frames, for a {load_s} s load")
@@ -144,6 +163,25 @@ def stimulus_record(clip: str) -> dict:
     return json.loads(key.read_text(encoding="utf-8")) if key.is_file() else {}
 
 
+def _raster_colours(paths: list[str], body: slice) -> list[bool]:
+    """Test RGB565 membership in the exact image of the 8-bit neutral axis."""
+    import numpy as np
+
+    from syncsummoner.device.playout import to_fb565
+    from syncsummoner.raster import Raster
+
+    rasters = [Raster(p) for p in paths]
+    if not np.array_equal(rasters[0].records, rasters[1].records):
+        raise ValueError("raster tile or shift schedules differ")
+    axis = np.arange(256, dtype=np.float32) / 255
+    neutral = np.zeros(65536, bool)
+    neutral[
+        np.frombuffer(to_fb565(np.broadcast_to(axis[:, None, None], (256, 1, 3)), limited_range=False), "<u2")
+    ] = True
+    tiles = np.unique(rasters[0].records[body, 0])
+    return [any(not neutral[r.tiles[tile]].all() for tile in tiles) for r in rasters]
+
+
 def _pair_cmd(args: argparse.Namespace) -> int:
     """Verify matching structured clips and report decoded luma differences per phase."""
     import numpy as np
@@ -164,6 +202,7 @@ def _pair_cmd(args: argparse.Namespace) -> int:
         len(set(kinds)) != 2
         or a != b
         or specs[0] != specs[1]
+        or records[0].get("raster") != records[1].get("raster")
         or records[0].get("phases") != records[1].get("phases")
     ):
         raise ValueError("expected matching bw and colour clips with identical timing, seed and motion")
@@ -179,7 +218,10 @@ def _pair_cmd(args: argparse.Namespace) -> int:
         raise ValueError("expected complete periods")
     body = slice(a.lead, a.lead + a.frames)
     samples = [c.luma[body] for c in clips]
-    colour = [np.any(c.small[body, 1:] != 128) for c in clips]
+    if records[0].get("raster"):
+        colour = _raster_colours(args.clips, body)
+    else:
+        colour = [np.any(c.small[body, 1:] != 128) for c in clips]
     if colour != [k == "colour" for k in kinds]:
         raise ValueError("decoded chroma disagrees with the stimulus records")
     error = np.empty(a.frames)
@@ -352,6 +394,52 @@ def _sweep_regions_cmd(args: argparse.Namespace) -> int:
         f"hold {regions['hold_frames']} frames after a guard of {guard}, {len(chunks)} takes, "
         f"{regions['rig_s']:.0f} s of rig time; plan in {path}"
     )
+    return 0
+
+
+def _predecessors_cmd(args: argparse.Namespace) -> int:
+    """Replay selected states as independent, position-balanced loads."""
+    import numpy as np
+
+    from syncsummoner.compose.timecode import clip_layout
+    from syncsummoner.device.profile import toggle_slots
+    from syncsummoner.probe import locked, regions
+
+    chunks, original = locked.read_plan(args.plan)
+    orders = regions.predecessor_orders(args.target, args.predecessors)
+    states = {c.first + i: state for c in chunks for i, state in enumerate(c.states)}
+    selected = np.unique(orders)
+    if not set(selected).issubset(states):
+        raise ValueError("unknown setpoint in predecessor design")
+    if len(np.unique([states[k] for k in selected], axis=0)) != len(selected):
+        raise ValueError("predecessors and target need distinct control vectors")
+    stimulus = stimulus_record(args.source)
+    if stimulus.get("family") != "structured-v1":
+        raise ValueError("predecessor comparison needs a structured chart")
+    settle = max(c.settle for c in chunks)
+    regions.check_phases(stimulus, regions.guard_frames(settle))
+    guard = stimulus["phases"]["settle"][1]
+    period = stimulus["stimulus"]["shot_frames"]
+    if clip_layout(args.source).frames != period * orders.shape[1]:
+        raise ValueError(f"predecessor chart requires --periods {orders.shape[1]}")
+    placed = [regions.Slot(0, k * period, guard, period - guard) for k in range(orders.shape[1])]
+    program = original["program"]
+    for i, order in enumerate(orders):
+        parts = regions.chunks_of(
+            np.stack([states[k] for k in order]), placed, settle=settle, toggles=toggle_slots()
+        )
+        path = naming.plan_path(Path(args.takes) / f"load-{i}", slug(program))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        locked.write_plan(
+            path,
+            parts,
+            program=program,
+            response=original["response"],
+            source=args.source,
+            regions={"structured": stimulus, "shot_frames": period, "guard_frames": guard},
+            order=order.tolist(),
+        )
+        print(f"{i+1}/{len(orders)} {path} {order.tolist()}")
     return 0
 
 
@@ -564,7 +652,7 @@ def commit_plan(
 
     ``settings`` stand in for the device settings the takes recorded; the class is keyed in ``registry``.
     """
-    import hashlib
+    from syncsummoner.device.playout import file_digest
 
     from syncsummoner.compose.timecode import clip_layout
     from syncsummoner.probe import decoded
@@ -602,10 +690,13 @@ def commit_plan(
     archive.directory.mkdir(parents=True, exist_ok=True)
     clip = Path(said["source"])
     shown = archive.directory / clip.name
+    digest = file_digest(clip)
+    if any(a.get("raster_sha256", digest) != digest for a in good):
+        raise ValueError("raster differs from the uploaded stimulus")
     if not shown.exists():
         shown.symlink_to(clip.resolve())
-    with clip.open("rb") as handle:
-        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    elif not shown.samefile(clip) and file_digest(shown) != digest:
+        raise ValueError("archive already contains a different stimulus with this name")
     total = int(decoded.features(clip, decoded.Spec.of(config)).small.shape[0])
     stimulus = {
         **structured,
@@ -679,6 +770,7 @@ def _add_timecode(probe_sub: Any) -> Any:
         metavar="GUARD",
         help="repeat a structured chart with GUARD frames for writes and settling",
     )
+    stamp.add_argument("--predecessor-seed", type=int, help="replace only the first chart of each .ssr pair")
     stamp.add_argument("--phase-frames", type=int, help="duration of each still and post-cut interval")
     stamp.add_argument("--periods", type=int, help="number of complete repeated shots")
     stamp.add_argument("--seconds", type=float, help="the clip's length; a stimulus needs one")
@@ -693,7 +785,9 @@ def _add_timecode(probe_sub: Any) -> Any:
         choices=("bw", "full"),
         help="one texture in black and white, or in untinted colour as wide as the gamut holds",
     )
-    stamp.add_argument("--out", required=True, help="the timecoded clip to write")
+    stamp.add_argument(
+        "--out", required=True, help="output clip (.ssr for native structured chart playback, .mkv for video)"
+    )
     stamp.set_defaults(func=_timecode_cmd)
     pair = probe_sub.add_parser("pair", help="verify paired repeating clips and compare decoded luma")
     pair.add_argument("clips", nargs=2)
@@ -721,6 +815,19 @@ def _add_smoke(sweep_sub: Any) -> Any:
     restagger.add_argument("plans", nargs="+")
     restagger.set_defaults(func=_restagger_cmd)
     return smoke
+
+
+def _add_predecessors(sweep_sub):
+    """Register balanced repeated settings."""
+    repeat = sweep_sub.add_parser("predecessors", help="balance preceding settings across separate loads")
+    repeat.add_argument("plan", help="original sweep plan providing the control vectors")
+    repeat.add_argument("--source", required=True, help="structured chart with two periods per predecessor")
+    repeat.add_argument("--takes", required=True, help="parent directory for the independent loads")
+    repeat.add_argument("--target", required=True, type=int, help="setpoint to revisit")
+    repeat.add_argument(
+        "--predecessors", required=True, type=int, nargs="+", help="setpoints to visit before the target"
+    )
+    repeat.set_defaults(func=_predecessors_cmd)
 
 
 def add_parsers(probe_sub: Any) -> None:
@@ -781,6 +888,7 @@ def add_parsers(probe_sub: Any) -> None:
     regions.add_argument("--seed", type=int, default=0, help="seed of the scrambled Sobol design")
     regions.add_argument("--joint", action="append", default=[], metavar="SELECTOR:MOVER", help="as for plan")
     regions.set_defaults(func=_sweep_regions_cmd)
+    _add_predecessors(sweep_sub)
     smoke = _add_smoke(sweep_sub)
     run = sweep_sub.add_parser(
         "capture", help="capture a plan's takes back to back on the rig, its program loaded once"

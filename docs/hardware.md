@@ -384,8 +384,9 @@ unmeasurable until that loop exists.
 ## Locked playout
 
 The Pi plays every stimulus with the native player (`native/kmsplay`), a DRM/KMS player on
-libdrm's atomic API. ffmpeg decodes the clip to raw `rgb565le` with no `-re`; the player
-prerolls two seconds of frames in RAM, then commits one atomic page flip per vblank to three
+libdrm's atomic API. For video files ffmpeg decodes the clip to raw `rgb565le` with no `-re`.
+For [structured raster recipes](pilot/playout.md), the player constructs RGB565 frames
+from tiles, per-frame shifts and the absolute strip index. In either case it prerolls two seconds of frames in RAM, then commits one atomic page flip per vblank to three
 RG16 dumb buffers. Each clip frame is held for exactly `refresh / fps` vblanks, so the frame clock is
 the display's pixel clock and flips cannot tear.
 

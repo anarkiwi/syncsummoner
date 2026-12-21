@@ -67,6 +67,24 @@ private:
   int cancel_[2] = {-1, -1};
 };
 
+// SSRAST01: selected frames keep their absolute strip codes across spans.
+class RasterSource : public Source {
+public:
+  RasterSource(const std::string &path, int width, int height,
+               std::vector<Span> spans = {});
+  bool next(uint8_t *dst) override;
+
+private:
+  struct Frame {
+    uint32_t tile, roll;
+  };
+  std::vector<Frame> frames_;
+  std::vector<uint8_t> tiles_;
+  std::vector<Span> spans_;
+  size_t span_ = 0, stride_, body_, strip_;
+  uint32_t lead_;
+};
+
 // Raw frames from frame.* files in a directory, read into memory once and
 // cycled when looping.
 class DirSource : public Source {

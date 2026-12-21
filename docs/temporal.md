@@ -27,6 +27,10 @@ fields, bars and fine checks. Integer strides vary with the seed and the
 chart wraps horizontally. The colour pair shares the same BT.709 luma
 target. Encoding and rounding can introduce small differences.
 
+For 1080p30, [native Pi playback](pilot/playout.md) generates the chart
+and its strip on the Pi from a compact raster recipe. It also supports
+varying only the input immediately before a repeated target.
+
 Generate two clips with the same seed and period. Use the rig's recorded
 stall guard or pass `--stall` before `probe` on both timecode commands.
 
