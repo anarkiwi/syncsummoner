@@ -95,4 +95,4 @@ def test_delayed_choices_match_online_replay(horizon):
         assert result[i] == predictions[winner][i]
         expected[winner] += 1
     assert counts == expected
-    assert cold == unresolved
+    assert cold.sum() == unresolved

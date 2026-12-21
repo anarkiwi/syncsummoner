@@ -90,14 +90,14 @@ class Direct:
     trees: dict[str, DecisionTreeRegressor]
 
     @classmethod
-    def fit(cls, samples: list[Examples], targets: list[np.ndarray]) -> Direct:
+    def fit(cls, samples: list[Examples], targets: list[np.ndarray], *, models=None) -> Direct:
         """Fit conditional means using the training rows for each feature set."""
         designs = [sample.designs() for sample in samples]
         y = np.concatenate([trace[sample.target] for sample, trace in zip(samples, targets, strict=True)])
         if not y.size or not np.isfinite(y).all():
             raise ValueError("no valid training targets")
         trees = {}
-        for model in designs[0]:
+        for model in designs[0] if models is None else models:
             x = np.concatenate([d[model] for d in designs])
             trees[model] = DecisionTreeRegressor(random_state=0).fit(x, y)
         return cls(float(y.mean()), trees)
@@ -108,24 +108,52 @@ class Direct:
         if sample.seasonal is not None:
             predictions["seasonal"] = sample.seasonal
         for name, x in sample.designs().items():
+            if name not in self.trees:
+                continue
             predictions[name] = self.trees[name].predict(x) if x.size else np.empty(0)
         return predictions
 
 
+def _experts(sample: Examples):
+    pair = ("planned", "full") if sample.control is not None else ("source", "combined")
+    return ("persistence", *pair, "history")
+
+
+def initial_expert(samples: list[Examples], targets: list[np.ndarray], groups: list[str]) -> dict:
+    """Choose a cold-start expert using leave-one-group-out training errors."""
+    names = _experts(samples[0])
+    active = [i for i, row in enumerate(samples) if row.target.size]
+    folds = dict.fromkeys(groups[i] for i in active)
+    if len(folds) < 2:
+        return {"expert": names[0], "folds": 0, "mae": {}}
+    errors = []
+    for group in folds:
+        train = [i for i in active if groups[i] != group]
+        fit = Direct.fit([samples[i] for i in train], [targets[i] for i in train], models=names[1:])
+        held = []
+        for i in active:
+            if groups[i] == group:
+                pred = fit.predict(samples[i])
+                truth = targets[i][samples[i].target]
+                held.append([np.abs(pred[k] - truth).mean() for k in names])
+        errors.append(np.mean(held, axis=0))
+    mae = dict(zip(names, np.mean(errors, axis=0).tolist()))
+    return {"expert": min(mae, key=mae.get), "folds": len(folds), "mae": mae}
+
+
 def adaptive(sample: Examples, predictions: dict[str, np.ndarray], observed: np.ndarray):
     """Follow the lowest absolute loss on resolved forecasts since the last reset."""
-    pair = ("planned", "full") if sample.control is not None else ("source", "combined")
-    names = ("persistence", *pair, "history")
+    names = _experts(sample)
     forecasts = np.column_stack([predictions[name] for name in names])
     end = sample.target
     losses = np.abs(forecasts - observed[end, None])
     scores = np.empty_like(losses)
-    cold = 0
+    cold = np.empty(len(end), dtype=bool)
     boundaries = np.r_[0, np.flatnonzero(np.diff(sample.run)) + 1, len(end)]
     for start, stop in zip(boundaries, boundaries[1:]):
         targets = end[start:stop]
         resolved = np.searchsorted(targets, targets - sample.horizon, side="right")
-        cold += int(np.count_nonzero(resolved == 0))
+        cold[start:stop] = resolved == 0
         prefix = np.zeros((len(targets) + 1, len(names)))
         np.cumsum(losses[start:stop], axis=0, out=prefix[1:])
         scores[start:stop] = prefix[resolved]

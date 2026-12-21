@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from syncsummoner.compose.horizons import Direct, adaptive, examples
+from syncsummoner.compose.horizons import Direct, adaptive, examples, initial_expert
 from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits, switching_bits
 from syncsummoner.device.profile import PARAM_COUNT, PARAM_MAX
 from syncsummoner.progress import track
@@ -202,7 +202,14 @@ def evaluate(manifest: Path, *, order: int = 3, bins: int = 8) -> dict:
     if "horizons" in spec:
         split = spec.get("split", "strict")
         check_split(train, test, split=split)
-        return direct_report(train, test, spec["horizons"], split=split, period=spec.get("period"))
+        return direct_report(
+            train,
+            test,
+            spec["horizons"],
+            split=split,
+            period=spec.get("period"),
+            initialize=spec.get("initialize", False),
+        )
     check_split(train, test)
     traces = train + test
     sizes = [len(t.times) for t in traces]
@@ -257,7 +264,7 @@ def _errors(error, mask, names):
     }
 
 
-def direct_report(train, test, horizons, *, split, period):
+def direct_report(train, test, horizons, *, split, period, initialize=False):
     """Evaluate frozen direct models at each requested horizon, separately by recording."""
     if (
         not isinstance(horizons, list)
@@ -266,6 +273,8 @@ def direct_report(train, test, horizons, *, split, period):
         or len(set(horizons)) != len(horizons)
     ):
         raise ValueError("horizons must be distinct positive frame counts")
+    if not isinstance(initialize, bool):
+        raise ValueError("initialize must be boolean")
     traces = train + test
     controls = all(t.states is not None for t in traces)
     report = {
@@ -277,13 +286,21 @@ def direct_report(train, test, horizons, *, split, period):
     }
     for h in track(horizons, desc="direct prediction", unit="horizon"):
         rows = [examples(t.values, h, states=t.states if controls else None, period=period) for t in traces]
-        fit = Direct.fit(rows[: len(train)], [t.values[:, 0, 1] for t in train])
+        training = rows[: len(train)]
+        targets = [t.values[:, 0, 1] for t in train]
+        fit = Direct.fit(training, targets)
+        if initialize:
+            groups = [t.program if split == "strict" else t.key for t in train]
+            initial = initial_expert(training, targets, groups)
         per_take = []
         errors = []
         crossing = []
         for t, row in zip(test, rows[len(train) :]):
             pred = fit.predict(row)
             pred["adaptive"], choices, cold = adaptive(row, pred, t.values[:, 0, 1])
+            if initialize:
+                pred["selected"] = pred[initial["expert"]]
+                pred["initialized"] = np.where(cold, pred["selected"], pred["adaptive"])
             names = list(pred)
             end = row.target
             error = np.column_stack(list(pred.values())) - t.values[end, 0, 1, None]
@@ -296,7 +313,8 @@ def direct_report(train, test, horizons, *, split, period):
                     "take_key": t.key,
                     "program": t.program,
                     "adaptive_choices": choices,
-                    "cold_events": cold,
+                    "cold_events": int(cold.sum()),
+                    "cold": _errors(error, cold, names),
                     **_errors(error, slice(None), names),
                     "across_settings": _errors(error, crossed, names),
                 }
@@ -312,4 +330,6 @@ def direct_report(train, test, horizons, *, split, period):
             "within_settings": _errors(error, ~crossed, names),
             "test": per_take,
         }
+        if initialize:
+            report["horizons"][str(h)]["initial"] = initial
     return report

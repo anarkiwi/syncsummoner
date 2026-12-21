@@ -106,3 +106,65 @@ These short loads penalize cold starts. Only two effects were held out,
 with one schedule each. Keep selection experimental. Next compare a
 starting predictor chosen on training loads alone against persistence
 on longer, independently seeded recordings before using it in planning.
+
+## Training-informed starts on longer charts
+
+Enable [training-only initialization](../temporal.md#direct-motion-forecasts)
+to compare two policies against persistence-start adaptation. The
+`selected` policy keeps the expert chosen by inner validation throughout
+the run. The `initialized` policy uses that expert until the first
+forecast has resolved, then adapts. [Results for all horizons](initialized.csv)
+give equal weight to each test appearance. The last column lists the
+distinct starting experts across the contributing folds. All 64 previous
+manifests retained their published adaptive MAEs. Single-training-load
+folds, including novel settings, fall back to persistence.
+
+### Live test
+
+We crossed two target/predecessor seed pairs (41/43 and 53/55) with two
+orders of the six memory pilot settings. Each load used 24 slots of 90
+frames with a 14-frame guard and 16-frame motion phases. Each six-slot
+block visits each setting once. The orders below index settings from zero.
+
+| Order | Block 1 | Block 2 | Block 3 | Block 4 |
+|---|---|---|---|---|
+| A | 2 1 0 4 3 5 | 1 4 2 5 0 3 | 4 5 1 3 2 0 | 5 3 4 0 1 2 |
+| B | 1 0 2 5 3 4 | 0 5 1 4 2 3 | 5 4 0 3 1 2 | 4 3 5 2 0 1 |
+
+Each effect had four new recordings. Feedback trained on its six original
+chart loads with one load held out per inner fold. Isotherm used strict
+transfer from the 24 original chart loads of four other effects with
+one program held out per inner fold. Passthru used order A on both charts
+and its six original training loads. All evaluations used period 180.
+
+One Isotherm setup missed the write deadline and succeeded with the full
+lead-in. The first seed 41 Passthru capture lost 14 frames despite zero
+missed Pi flips. We excluded both failed attempts and repeated the same
+conditions. Doctor matched all 4,320 reference codes on the accepted
+Passthru pair. GPU feature extraction and evidence checks covered 21,600
+valid body frames with no ambiguous landings.
+
+### Error at 128 frames ahead
+
+Prefixes of the same take share observations. The first 128 of 359, 899
+or 1,979 eligible forecasts per take lack feedback. Each prefix therefore
+contains the same cold-start predictions.
+
+| Effect | Body frames | Adaptive | Selected | Initialized | Full |
+|---|---:|---:|---:|---:|---:|
+| Feedback | 540 | 2.433 | 1.616 | 1.642 | 1.537 |
+| Feedback | 1,080 | 2.416 | 2.143 | 2.100 | 2.054 |
+| Feedback | 2,160 | 1.846 | 1.744 | 1.702 | 1.681 |
+| Isotherm | 540 | 5.624 | 3.657 | 3.814 | 3.657 |
+| Isotherm | 1,080 | 4.461 | 3.675 | 3.738 | 3.675 |
+| Isotherm | 2,160 | 3.884 | 3.527 | 3.556 | 3.527 |
+
+Initialization reduced error on all eight effect recordings at this
+horizon. The benefit shrinks as resolved forecasts accumulate. At 16
+frames on Isotherm, initialization slightly increased error from 4.350
+to 4.358. Full had the lowest average error at 128 frames on both
+effects. Keep it as a fixed comparator. This test varied setting order
+and imagery and used only two effects. It cannot establish an optimal
+capture length or generalization to arbitrary new control vectors.
+Retain short charts for screening and reserve longer recordings for
+testing sustained behavior before a library-wide campaign.
