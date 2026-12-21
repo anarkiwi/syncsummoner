@@ -17,6 +17,7 @@ render_work/
 robotsofdeath/
 .claude/
 *.mkv
+*.ssr
 *.mov
 *.mp4
 *.yuv

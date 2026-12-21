@@ -459,7 +459,21 @@ def capture(
         record["before"] = {**state(), "settings": rig.transport.settings()}
         try:
             require_route(rig.transport, program=program, route=config.route)
-            rig.playout.upload(str(clip))
+            if Path(clip).suffix == ".ssr":
+                from syncsummoner.raster import Raster
+
+                raster = Raster(clip)
+                if (raster.width, raster.height, raster.strip_rows, 16, 30) != (
+                    config.width,
+                    config.height,
+                    config.strip_px,
+                    config.bits,
+                    config.fps,
+                ):
+                    raise SweepError("raster differs from the session geometry, strip or rate")
+            record["upload_bytes"] = rig.playout.upload(str(clip))
+            if rig.playout.raster:
+                record["raster_sha256"] = rig.playout.verified_digest
             session.locked_session(
                 rig,
                 Recorder(width=config.width, height=config.height, fps=config.fps),

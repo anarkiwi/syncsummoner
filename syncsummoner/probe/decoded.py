@@ -26,7 +26,8 @@ from syncsummoner.device.recorder import INSPECT_SIZE
 from syncsummoner.device.stored import Stored, captures
 from syncsummoner.device.v4l2rec import read_log, sidecar
 from syncsummoner.probe.patterns import read_codes
-from syncsummoner.progress import LOG, meter
+from syncsummoner.progress import LOG, meter, track
+from syncsummoner.raster import Raster
 
 __all__ = [
     "CALIBRATION_SIZE",
@@ -73,13 +74,18 @@ class Spec:
         Every branch converts its own crop, so no branch's format is negotiated up to the whole frame;
         ``showinfo`` checksums the small branch, the cheapest to time each frame by.
         """
-        (sw, sh), px = self.survival, self.strip_px
+        px = self.strip_px
         return (
             "[0:v]split=3[a][b][c];"
-            f"[a]crop=iw:ih-{px}:0:0,scale={sw}:{sh}:flags=area,format=gray[s];"
+            f"[a]{self.gray()}[s];"
             f"[b]{self.colour()}[e];"
             f"[c]crop=iw:{px}:0:ih-{px},scale,format=rgb24[t]"
         )
+
+    def gray(self) -> str:
+        """The survival luma branch of the filter graph."""
+        sw, sh = self.survival
+        return f"crop=iw:ih-{self.strip_px}:0:0,scale={sw}:{sh}:flags=area,format=gray"
 
     def colour(self) -> str:
         """The calibration branch of :meth:`graph`; its ``showinfo`` gives each picture's range and matrix."""
@@ -256,6 +262,54 @@ def _run_segment(
     return said, body, small, codes, proc.returncode
 
 
+def raster_index(raster: Raster, strip_px: int, start: int = 0, stop: int | None = None):
+    """One representative per distinct picture, and each presentation's index into them."""
+    if strip_px != raster.strip_rows:
+        raise ValueError("strip height differs from raster")
+    _, first, inverse = np.unique(raster.records[start:stop], axis=0, return_index=True, return_inverse=True)
+    return first + start, inverse.ravel()
+
+
+def raster_filter(raster: Raster, first: np.ndarray, graph: str, ffmpeg: str) -> np.ndarray:
+    """Stream distinct RGB565LE frames through the same area filter used for video sources."""
+    argv = [ffmpeg, "-loglevel", "error", "-nostdin", "-f", "rawvideo", "-pix_fmt", "rgb565le"]
+    argv += ["-s", f"{raster.width}x{raster.height}", "-r", "30", "-i", "pipe:0"]
+    argv += ["-vf", graph, "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"]
+
+    def feed(pipe):
+        with pipe:
+            for i in track(first, total=first.size, desc="raster", unit="frame"):
+                pipe.write(raster.frame(int(i)))
+
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            writing = pool.submit(feed, proc.stdin)
+            data = proc.stdout.read()
+            if proc.wait():
+                raise RuntimeError("raster scaling failed")
+            writing.result()
+    return np.frombuffer(data, dtype=np.uint8)
+
+
+def _raster_segment(raster, spec, start, count, ffmpeg, done):
+    """Only the strip and clock vary between occurrences of the same tile and shift."""
+    if spec.bits != 16:
+        raise ValueError("raster requires 16-bit timecode")
+    indices = np.arange(start, min(start + count, raster.count))
+    first, inverse = raster_index(raster, spec.strip_px, start, start + count)
+    sw, sh = spec.survival
+    cw, ch = spec.calibration
+    luma = raster_filter(raster, first, spec.gray(), ffmpeg).reshape(first.size, sh, sw)
+    small = raster_filter(raster, first, spec.colour(), ffmpeg).reshape(first.size, 3, ch, cw)
+    done(indices.size)
+    return {
+        "times": indices / 30,
+        "codes": (indices - raster.lead) % 65536,
+        "luma": luma[inverse],
+        "small": small[inverse],
+    }
+
+
 def segment(
     path: str | Path,
     spec: Spec,
@@ -267,6 +321,11 @@ def segment(
     done: Callable[[int], None],
 ) -> dict[str, np.ndarray]:
     """One segment's ``count`` captures from ``start_s`` on: times, codes, luma and calibration YUV."""
+    if Path(path).suffix == ".ssr":
+        raster = Raster(path)
+        if raster.width != width:
+            raise ValueError("width differs from raster")
+        return _raster_segment(raster, spec, int(np.ceil((start_s or 0) * 30)), count, ffmpeg, done)
     with captures(path, start_s=start_s, ffmpeg=ffmpeg) as source:
         said, body, small, codes, returncode = _run_segment(
             source, spec, count=count, width=width, ffmpeg=ffmpeg, done=done, copyts=start_s is not None
@@ -295,6 +354,9 @@ def decode(
     A segment keeps only the captures timed before the next one's start, so none is handed twice;
     joined times other than the demuxer's packet times, one for one, are said.
     """
+    if Path(path).suffix == ".ssr":
+        raster = Raster(path)
+        return _raster_segment(raster, spec, 0, raster.count, ffmpeg, lambda _: None)
     workers = workers or len(os.sched_getaffinity(0))
     pts, key, base, width = packets(path, ffmpeg=ffmpeg)
     stored = Stored.of(path)
@@ -349,6 +411,8 @@ def calibration_colour(path: str | Path, spec: Spec = Spec(), *, ffmpeg: str = "
     Read from the first picture through the same branch, as ffmpeg converts it: a YUV stream keeps its own
     range, and RGB is scaled to studio swing.
     """
+    if Path(path).suffix == ".ssr":
+        return False, "unknown"
     with captures(path, ffmpeg=ffmpeg) as source:
         argv = [ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-loglevel", "info", *source]
         done = subprocess.run(

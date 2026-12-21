@@ -22,7 +22,7 @@ Signals signals;
 void install(int sig, std::atomic<bool> &flag) {
   static std::atomic<bool> *flags[NSIG] = {};
   flags[sig] = &flag;
-  struct sigaction sa{};
+  struct sigaction sa = {};
   sa.sa_handler = [](int s) { flags[s]->store(true); };
   sigemptyset(&sa.sa_mask);
   sigaction(sig, &sa, nullptr);
@@ -44,6 +44,9 @@ bool realtime() {
 }
 
 std::unique_ptr<Source> source_for(const Args &args, size_t frame_bytes) {
+  if (args.raster)
+    return std::make_unique<RasterSource>(*args.raster, args.width, args.height,
+                                          args.spans);
   if (args.frames) {
     return std::make_unique<DirSource>(*args.frames, args.loop, frame_bytes);
   }
@@ -93,7 +96,7 @@ int main(int argc, char **argv) {
     }
     display = std::make_unique<KmsDisplay>(args.device, args.connector,
                                            args.width, args.height, args.fps);
-    if (!args.spans.empty() && !args.clip) {
+    if (!args.spans.empty() && args.frames) {
       throw Fault("spans play a clip, not a frame directory");
     }
     preroll = std::make_unique<Prerolled>(
@@ -148,7 +151,7 @@ int main(int argc, char **argv) {
   }
   if (player) {
     report(status, *player, faulted);
-    struct stat st{};
+    struct stat st = {};
     if (player->shown && stat(args.fb.c_str(), &st) == 0) {
       int fb = open(args.fb.c_str(), O_WRONLY | O_CLOEXEC);
       if (fb >= 0) {

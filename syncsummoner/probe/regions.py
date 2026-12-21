@@ -25,6 +25,7 @@ __all__ = [
     "chunks_of",
     "design",
     "distinct",
+    "predecessor_orders",
     "region_dims",
     "regimes",
     "second_order",
@@ -287,6 +288,24 @@ def design(
         reps = np.asarray(values[p], dtype=np.int64)
         out[:, p - 1] = reps[np.minimum((u[:, j] * reps.size).astype(np.int64), reps.size - 1)]
     return out
+
+
+def predecessor_orders(target: int, predecessors: Sequence[int]) -> np.ndarray:
+    """Cyclic Latin square of predecessor-target pairs, one row of setting indices per load.
+
+    Each predecessor occupies every pair position once. Repeat the entire square for each fixed
+    input, reversing the predecessor list on a second replicate to vary longer histories.
+    """
+    indices = np.asarray([target, *predecessors])
+    if indices.ndim != 1 or indices.dtype.kind not in "iu" or np.any(indices < 0):
+        raise ValueError("setting indices must be nonnegative integers")
+    n = indices.size - 1
+    if n < 2 or np.unique(indices).size != indices.size:
+        raise ValueError("need at least two distinct predecessors different from the target")
+    orders = np.full((n, 2 * n), target, dtype=indices.dtype)
+    cycle = np.concatenate((indices[1:], indices[1:-1]))
+    orders[:, ::2] = np.lib.stride_tricks.sliding_window_view(cycle, n)
+    return orders
 
 
 def chunks_of(

@@ -404,3 +404,74 @@ def test_restagger_spreads_each_setpoint_and_keeps_the_original(tmp_path):
     ]
     assert said["program"] == "p" and (tmp_path / "sweep-p.json.unstaggered").is_file()
     assert got.plan[got.plan["target"] == 0].size == 12, "the start state stays at frame 0"
+
+
+def test_chart_to_separate_balanced_sweeps(tmp_path, monkeypatch):
+    from syncsummoner.compose import render
+    from syncsummoner.compose.stimulus import Stimulus
+    from syncsummoner.device.playout import to_fb565
+    from syncsummoner.raster import Raster
+
+    monkeypatch.setitem(render.SESSION_FORMATS, "1080p30", (136, 80, 30.0))
+    out = tmp_path / "chart.ssr"
+    args = [
+        "--stall",
+        "10",
+        "probe",
+        "timecode",
+        "--synthetic",
+        "17",
+        "--out",
+        str(out),
+        "--periods",
+        "6",
+        "--structured",
+        "14",
+        "--phase-frames",
+        "16",
+        "--shot-frames",
+        "90",
+        "--colour",
+        "full",
+    ]
+    assert cli.main(args) == 0
+    layout = timecode.clip_layout(out)
+    assert layout.frames == 540
+    chart = Raster(out)
+    source = Stimulus(17, 136, 80, coverage=Coverage().full_colour(), structured=14, phase=16)
+    for i in (-1, 0, 31, 57, 78, 539, 540):
+        rgb = source.frame(i)[:-8].astype(np.float32) / 255
+        assert chart.frame(i + layout.lead)[:-8].tobytes() == to_fb565(rgb, limited_range=False)
+    assert cli.main([*args, "--predecessor-seed", "11"]) == 0
+    varied = Raster(out)
+    for i in range(-layout.lead, layout.frames + layout.tail):
+        expected = i < 0 or i >= layout.frames or i // 90 % 2 == 1
+        assert np.array_equal(chart.frame(i + layout.lead), varied.frame(i + layout.lead)) == expected
+    plan = tmp_path / "original.json"
+    chunks = L.plan_sweep(plan_states(), settle=1, hold=3, frames=8)
+    L.write_plan(plan, chunks, program="p", response={"program": "p", "settle": 1})
+    cmd = [
+        "probe",
+        "sweep",
+        "predecessors",
+        str(plan),
+        "--source",
+        str(out),
+        "--takes",
+        str(tmp_path),
+        "--target",
+        "2",
+        "--predecessors",
+        "0",
+        "1",
+    ]
+    assert cli.main(cmd) == 1
+    for value in ("2", "5", "99"):
+        assert cli.main([*cmd, value]) == 1
+    assert cli.main([*cmd, "4"]) == 0
+    for k, order in enumerate(([0, 2, 1, 2, 4, 2], [1, 2, 4, 2, 0, 2], [4, 2, 0, 2, 1, 2])):
+        parts, meta = L.read_plan(tmp_path / f"load-{k}" / "sweep-p.json")
+        assert meta["order"] == order
+        assert parts[0].frames == 540 and len(parts) == 1
+        assert np.array_equal(parts[0].states, plan_states()[order])
+        assert meta["regions"]["structured"]["phases"]["forward"] == [30, 52]

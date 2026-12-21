@@ -50,6 +50,11 @@ class ClipLayout:
 
 def clip_layout(path: str | Path, *, ffprobe: str = "ffprobe") -> ClipLayout:
     """How a timecoded clip's frames lie, from the tags it was written with and its packet count."""
+    if Path(path).suffix == ".ssr":
+        from syncsummoner.raster import Raster
+
+        clip = Raster(path)
+        return ClipLayout(clip.lead, clip.count - clip.lead - clip.tail, clip.tail)
     argv = [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets", "-of", "json"]
     argv += ["-show_entries", "stream=nb_read_packets:format_tags", str(path)]
     said = json.loads(subprocess.run(argv, check=True, capture_output=True, text=True).stdout)
@@ -342,3 +347,52 @@ def source_stream(source: Any, config: Any, *, seconds: float | None = None, sta
                 proc.wait()
 
     return total, frames()
+
+
+def write_chart(
+    source: Stimulus,
+    out: Path,
+    *,
+    config: Any,
+    periods: int,
+    lead: int,
+    tail: int,
+    predecessor_seed: int | None = None,
+) -> int:
+    """Compile each chart into two tiles with one row shift per display frame."""
+    from syncsummoner.device.playout import to_fb565
+    from syncsummoner import raster
+
+    rows = config.strip_px
+    if not (
+        source.structured
+        and periods
+        and periods > 0
+        and config.bits == 16
+        and config.fps == 30
+        and 0 < rows < source.height
+    ):
+        raise ValueError("raster playback requires a structured 30 fps chart, 16-bit codes and whole periods")
+
+    period = source.shot_frames
+    total = period * periods
+    shot, phase = np.divmod(np.arange(-lead, total + tail), period)
+    records = np.empty((len(phase), 2), dtype=np.uint32)
+    tiles = []
+    charts = [source]
+    if predecessor_seed is not None:
+        if periods % 2:
+            raise ValueError("a predecessor chart needs an even number of periods")
+        charts.append(replace(source, seed=predecessor_seed))
+    for i, chart in enumerate(charts):
+        for frame in (0, period - 1):
+            pixels = chart.frame(frame)[:-rows].astype(np.float32) / 255
+            tiles.append(
+                np.frombuffer(to_fb565(pixels, limited_range=False), "<u2").reshape(pixels.shape[:2])
+            )
+        selected = slice(None) if not i else (shot >= 0) & (shot < periods) & (shot % 2 == 0)
+        at = phase[selected]
+        records[selected, 0] = 2 * i + (at >= period - chart.phase)
+        records[selected, 1] = chart.path(0)[at, 0].astype(int) % chart.width
+    raster.write(out, tiles, records, lead=lead, tail=tail, strip_rows=rows)
+    return total

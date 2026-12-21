@@ -43,12 +43,14 @@ def _doctor_cmd(args: argparse.Namespace) -> int:
         print(json.dumps(summary, indent=2))
         return 0 if summary["ok"] else 1
 
+    if args.reference and (not args.takes or Path(args.reference).suffix != ".ssr"):
+        raise ValueError("--reference requires --takes and an .ssr raster")
     if args.takes:
         from syncsummoner.compose.render import RenderConfig
 
         if args.loop or args.latency or args.fix:
             raise ValueError("--takes is offline and incompatible with --loop, --latency or --fix")
-        summary = diagnose_takes(args.takes, RenderConfig.for_format(args.format))
+        summary = diagnose_takes(args.takes, RenderConfig.for_format(args.format), reference=args.reference)
         return emit(summary)
     doctor = Doctor(
         Format(args.format, *SESSION_FORMATS[args.format]),
@@ -730,18 +732,13 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
         device_sub.add_parser(name).set_defaults(func=_device_cmd)
     doctor = device_sub.add_parser("doctor", help="check the source host, capture card and device")
     doctor.add_argument("--baseline", help="compare with a previous doctor JSON report")
-    doctor.add_argument(
-        "--takes", nargs="+", help="diagnose recorded programs offline from takes and sidecars"
-    )
+    doctor.add_argument("--takes", nargs="+", help="diagnose takes offline")
+    doctor.add_argument("--reference", help="check Passthru against an .ssr chart")
     doctor.add_argument("--source-host", help="ssh target driving the stimulus and the HDMI link")
     doctor.add_argument("--format", default="1080p30", help="session format the rig runs at")
     doctor.add_argument("--capture", default="/dev/video0")
-    doctor.add_argument(
-        "--loop", action="store_true", help="also push bars through Passthru and capture them"
-    )
-    doctor.add_argument(
-        "--latency", action="store_true", help="also measure MIDI CC latency (writes, then restores)"
-    )
+    doctor.add_argument("--loop", action="store_true", help="capture bars through Passthru")
+    doctor.add_argument("--latency", action="store_true", help="measure MIDI latency and restore CCs")
     doctor.add_argument(
         "--latency-params",
         type=_numbers(int),

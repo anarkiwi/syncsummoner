@@ -42,6 +42,17 @@ TEST(Arguments, NameOneSource) {
   EXPECT_EQ(std::get<Args>(live).live, "p");
 }
 
+TEST(Arguments, RasterTakesSpansButDoesNotLoop) {
+  std::vector<const char *> argv = {"--raster", "r",  "--fps",    "30",
+                                    "--flips",  "f",  "--status", "s",
+                                    "--spans",  "2:4"};
+  auto args = std::get<Args>(parse(argv));
+  EXPECT_EQ(args.raster, "r");
+  EXPECT_EQ(args.spans, (std::vector<Span>{{2, 4}}));
+  argv.push_back("--loop");
+  EXPECT_EQ(std::get<int>(parse(argv)), 2);
+}
+
 TEST(Arguments, TakeSpansAndExactRates) {
   auto got = parse({"--clip", "c", "--fps", "30000/1001", "--flips", "f",
                     "--status", "s", "--spans", "395:6503", "--ask", "a",

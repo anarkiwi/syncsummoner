@@ -1,6 +1,7 @@
 #include "decode.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -118,7 +119,7 @@ int exec_child(void *arg) {
   if (getppid() != exec->parent) {
     _exit(127);
   }
-  struct sigaction dfl{};
+  struct sigaction dfl = {};
   dfl.sa_handler = SIG_DFL;
   for (int sig = 1; sig < NSIG; ++sig) {
     sigaction(sig, &dfl, nullptr);
@@ -378,6 +379,85 @@ bool DecoderSource::next(uint8_t *dst) {
     stop_all();
     throw;
   }
+}
+
+RasterSource::RasterSource(const std::string &path, int width, int height,
+                           std::vector<Span> spans)
+    : spans_(std::move(spans)) {
+  static_assert(std::endian::native == std::endian::little &&
+                sizeof(Frame) == 8);
+  std::ifstream file(path, std::ios::binary | std::ios::ate);
+  auto length = file.tellg();
+  char magic[8];
+  uint32_t header[7];
+  file.seekg(0);
+  if (!file.read(magic, sizeof magic) || std::memcmp(magic, "SSRAST01", 8) ||
+      !file.read(reinterpret_cast<char *>(header), sizeof header))
+    throw Fault("invalid raster header: " + path);
+  const auto &[w, h, rows, lead, count, tiles, tail] = header;
+  if (width < 17 || height < 2 || w != uint32_t(width) ||
+      h != uint32_t(height) || !rows || rows >= h || lead >= count ||
+      tail >= count - lead || !tiles)
+    throw Fault("invalid raster geometry or duration");
+  lead_ = lead;
+  stride_ = size_t(w) * 2;
+  strip_ = stride_ * rows;
+  body_ = stride_ * (h - rows);
+  uint64_t prefix =
+      sizeof magic + sizeof header + uint64_t(count) * sizeof(Frame);
+  uint64_t size = static_cast<uint64_t>(length);
+  if (size < prefix || (size - prefix) / body_ != tiles ||
+      (size - prefix) % body_)
+    throw Fault("invalid raster length");
+  if (spans_.empty())
+    spans_.emplace_back(0, count);
+  for (auto [a, b] : spans_) {
+    if (a < 0 || a >= b || b > count)
+      throw Fault("invalid raster span");
+  }
+  frames_.resize(count);
+  if (!file.read(reinterpret_cast<char *>(frames_.data()),
+                 count * sizeof(Frame)))
+    throw Fault("short raster index");
+  for (auto frame : frames_) {
+    if (frame.tile >= tiles || frame.roll >= w)
+      throw Fault("invalid raster frame");
+  }
+  tiles_.resize(size - prefix);
+  if (!file.read(reinterpret_cast<char *>(tiles_.data()), tiles_.size()))
+    throw Fault("short raster tiles");
+}
+
+bool RasterSource::next(uint8_t *dst) {
+  if (span_ == spans_.size())
+    return false;
+  auto &[at, end] = spans_[span_];
+  uint32_t i = at++;
+  if (at == end)
+    ++span_;
+  auto [tile, roll] = frames_[i];
+  auto *src = tiles_.data() + body_ * tile;
+  size_t shift = 2 * size_t(roll);
+  if (!shift) {
+    std::memcpy(dst, src, body_);
+  } else {
+    for (size_t row = 0; row < body_; row += stride_) {
+      std::memcpy(dst + row, src + row + shift, stride_ - shift);
+      std::memcpy(dst + row + stride_ - shift, src + row, shift);
+    }
+  }
+  dst += body_;
+  uint16_t frame = i - lead_;
+  uint32_t code = (1u << 16) | (frame ^ (frame >> 1));
+  size_t left = 0;
+  for (int bit = 16; bit >= 0; --bit) {
+    size_t right = 2 * ((stride_ / 2 * (17 - bit) + 8) / 17);
+    std::memset(dst + left, code & (1u << bit) ? 255 : 0, right - left);
+    left = right;
+  }
+  for (size_t row = stride_; row < strip_; row += stride_)
+    std::memcpy(dst + row, dst, stride_);
+  return true;
 }
 
 DirSource::DirSource(const std::string &directory, bool loop,

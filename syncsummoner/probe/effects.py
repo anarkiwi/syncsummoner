@@ -25,12 +25,13 @@ from threadpoolctl import threadpool_limits
 
 from syncsummoner import aesthetics
 from syncsummoner.device.stored import captures
-from syncsummoner.probe import repeatability
+from syncsummoner.probe import decoded, repeatability
 from syncsummoner.probe.archive import EXCHANGED, GAP, FrameArchive, stimulus_of
 from syncsummoner.probe.chroma import SWAP
 from syncsummoner.probe.footage import motion_span
 from syncsummoner.naming import profile_path, slug
 from syncsummoner.progress import LOG, configure, track
+from syncsummoner.raster import Raster
 
 __all__ = [
     "BW",
@@ -70,6 +71,26 @@ def scaled(width: int, height: int, strip_px: int) -> tuple[int, int]:
     return 2 * (width // (2 * k)), 2 * (body // (2 * k))
 
 
+class _RasterClip:
+    """Map played frame numbers to the compact effects cache without expanding repeated frames."""
+
+    def __init__(self, filename: str | Path, index: np.ndarray):
+        self.filename = filename
+        self.index = index
+        self.frames = np.load(filename, mmap_mode="r")
+        self.shape = (len(index), *self.frames.shape[1:])
+
+    def __getitem__(self, item):
+        return self.frames[self.index[item]]
+
+    def __len__(self):
+        return len(self.index)
+
+
+def _scale(w: int, h: int, strip_px: int) -> str:
+    return f"crop=iw:ih-{strip_px}:0:0,scale={w}:{h}:flags=area"
+
+
 def decode(
     path: str | Path, *, width: int, height: int, strip_px: int, ffmpeg: str = "ffmpeg", swap: bool = False
 ) -> Iterator[np.ndarray]:
@@ -79,7 +100,12 @@ def decode(
     """
     w, h = scaled(width, height, strip_px)
     size = w * h * 3
-    graph = (f"{SWAP}," if swap else "") + f"crop=iw:ih-{strip_px}:0:0,scale={w}:{h}:flags=area"
+    if Path(path).suffix == ".ssr":
+        if swap:
+            raise ValueError("cannot swap YUV channels of an RGB raster")
+        yield from clip_frames(path, width=width, height=height, strip_px=strip_px, ffmpeg=ffmpeg)
+        return
+    graph = (f"{SWAP}," if swap else "") + _scale(w, h, strip_px)
     # pylint: disable-next=contextmanager-generator-missing-cleanup
     with captures(path, ffmpeg=ffmpeg) as source:
         argv = [ffmpeg, "-loglevel", "error", "-nostdin", *source, "-vf", graph]
@@ -94,7 +120,7 @@ def decode(
 
 def clip_frames(
     clip: str | Path, *, width: int, height: int, strip_px: int, ffmpeg: str = "ffmpeg"
-) -> np.ndarray:
+) -> np.ndarray | _RasterClip:
     """Every frame of a played clip at :func:`scaled`, memory-mapped from a cache beside it, made once."""
     w, h = scaled(width, height, strip_px)
     clip = Path(clip)
@@ -102,17 +128,28 @@ def clip_frames(
     stamp = clip.stat()
     key = {"size": stamp.st_size, "mtime_ns": stamp.st_mtime_ns, "strip_px": strip_px}
     said = cache.with_suffix(".json")
-    if cache.is_file() and said.is_file() and json.loads(said.read_text(encoding="utf-8")) == key:
-        return np.load(cache, mmap_mode="r")
-    frames = list(
-        track(decode(clip, width=width, height=height, strip_px=strip_px, ffmpeg=ffmpeg), desc="clip")
-    )
+    fresh = cache.is_file() and said.is_file() and json.loads(said.read_text(encoding="utf-8")) == key
+    index = None
+    if clip.suffix == ".ssr":
+        raster = Raster(clip)
+        if (width, height) != (raster.width, raster.height):
+            raise ValueError("clip dimensions differ from raster")
+        first, index = decoded.raster_index(raster, strip_px)
+        if fresh:
+            return _RasterClip(cache, index)
+        rgb = decoded.raster_filter(raster, first, _scale(w, h, strip_px) + ",format=rgb24", ffmpeg)
+        frames = rgb.reshape(first.size, h, w, 3)
+    else:
+        if fresh:
+            return np.load(cache, mmap_mode="r")
+        stream = decode(clip, width=width, height=height, strip_px=strip_px, ffmpeg=ffmpeg)
+        frames = np.stack(list(track(stream, desc="clip")))
     partial = cache.with_name(f"{cache.name}.{os.getpid()}.partial")
     with open(partial, "wb") as handle:
-        np.save(handle, np.stack(frames))
+        np.save(handle, frames)
     os.replace(partial, cache)
     said.write_text(json.dumps(key), encoding="utf-8")
-    return np.load(cache, mmap_mode="r")
+    return np.load(cache, mmap_mode="r") if index is None else _RasterClip(cache, index)
 
 
 def clip_kind(stimulus: dict) -> tuple[str, list[float]]:
@@ -309,10 +346,17 @@ def _worker(verbosity: int) -> None:
     cv2.setNumThreads(1)
 
 
-def _one(directory: str, program: str, clip_path: str, ffmpeg: str, sheets: str | None) -> list[dict]:
+def _one(
+    directory: str,
+    program: str,
+    clip_path: str,
+    ffmpeg: str,
+    sheets: str | None,
+    index: np.ndarray | None = None,
+) -> list[dict]:
     """A worker's program, its native libraries held to :data:`THREADS`, its sheet drawn into ``sheets``."""
     with threadpool_limits(THREADS):
-        clip = np.load(clip_path, mmap_mode="r")
+        clip = np.load(clip_path, mmap_mode="r") if index is None else _RasterClip(clip_path, index)
         thumbs: dict[int, np.ndarray] | None = {} if sheets else None
         found = program_effects(
             FrameArchive(directory, ffmpeg=ffmpeg), program, clip, ffmpeg=ffmpeg, thumbs=thumbs
@@ -370,7 +414,13 @@ def measure(
                 if clip_cache is not None and key[0]:
                     clip_cache[key] = frames
             job = pool.submit(
-                _one, str(directory), name, str(frames.filename), ffmpeg, str(sheets) if sheets else None
+                _one,
+                str(directory),
+                name,
+                str(frames.filename),
+                ffmpeg,
+                str(sheets) if sheets else None,
+                frames.index if isinstance(frames, _RasterClip) else None,
             )
             futures[job] = (name, stimulus)
         for future in track(as_completed(futures), desc="effects", total=len(futures), unit="program"):
@@ -386,6 +436,8 @@ def stimulus_record(directory: str | Path, stimulus: dict) -> dict:
         record = {k: stimulus[k] for k in ("family", "stimulus")}
         if stimulus["family"] == "structured-v1":
             record["phases"] = stimulus["phases"]
+            if "raster" in stimulus:
+                record["raster"] = stimulus["raster"]
         return record
     for path in (
         Path(directory) / f"{stimulus['clip']}.stimulus.json",

@@ -378,3 +378,20 @@ def test_structured_sweep_reserves_one_shot_per_setting_and_checks_the_guard(tmp
     key.unlink()
     with pytest.raises(L.SweepError, match="structured"):
         sweep_cmds.capture_plan(tmp_path / "sweep-p.json", None)
+
+
+@pytest.mark.parametrize("before", [[0, 1, 5], [4, 1], [3, 9, 1, 0]])
+def test_each_predecessor_reaches_target_once_per_load_and_position(before):
+    orders = R.predecessor_orders(2, before)
+    n = len(before)
+    assert orders.shape == (n, 2 * n)
+    assert orders[0, ::2].tolist() == before
+    assert np.all(orders[:, 1::2] == 2)
+    for square in (orders[:, ::2], orders[:, ::2].T):
+        assert np.all(np.sort(square) == sorted(before))
+
+
+@pytest.mark.parametrize("before", [[], [0], [1, 1], [1, 2], [0, -1], [0, 1.5]])
+def test_counterbalance_rejects_invalid_or_confounding_indices(before):
+    with pytest.raises(ValueError):
+        R.predecessor_orders(2, before)

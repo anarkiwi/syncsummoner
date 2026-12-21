@@ -2,6 +2,7 @@
 
 # pylint: disable=missing-function-docstring
 
+import gzip
 import hashlib
 import io
 import itertools
@@ -178,6 +179,9 @@ class ClipHost:
             return "" if self.held is None else f"{hashlib.sha256(self.held).hexdigest()}  clip.mkv"
         if "rm -f" in command:
             self.part, self.held = b"", None
+        if "gzip -dc >>" in command:
+            self.sent += len(data)
+            self.part += gzip.decompress(data)
         if "cat >>" in command:
             self.sent += len(data)
             self.part += data[::-1] if self.corrupt else data
@@ -375,3 +379,19 @@ def test_asking_a_player_that_stopped_reading_goes_quiet():
     shown.ask()
     shown.close()
     assert shown.asked().size == 0
+
+
+def test_player_selects_native_recipe_even_on_cache_hit(tmp_path):
+    host = ClipHost()
+    path = tmp_path / "source.ssr"
+    path.write_bytes(b"recipe" * 1000)
+    player = po.ClipPlayer(runner=host)
+    player.upload_chunk = 1000
+    assert 0 < player.upload(str(path)) == host.sent < 6000
+    other = po.ClipPlayer(runner=host)
+    assert other.upload(str(path)) == 0
+    assert other.verified_digest == player.verified_digest == po.file_digest(path)
+    assert "--raster " in other.source_args() and other.clip_path.endswith(".ssr")
+    movie = tmp_path / "movie.mkv"
+    movie.write_bytes(b"video")
+    assert other.upload(str(movie)) == 5 and "--clip " in other.source_args()

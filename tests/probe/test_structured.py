@@ -20,8 +20,8 @@ def stamp_fixture(tmp_path, monkeypatch):
     monkeypatch.setitem(render.SESSION_FORMATS, "1080p30", (320, 180, 30))
     monkeypatch.setattr(session, "session_frames", lambda *_a, **_kw: (4, 4))
 
-    def make(name, *options, fixed=False):
-        path = tmp_path / f"{name}.mkv"
+    def make(name, *options, fixed=False, extension="mkv"):
+        path = tmp_path / f"{name}.{extension}"
         argv = [
             "--stall",
             "1",
@@ -123,3 +123,25 @@ def test_fixed_shot_plan_identity_and_moving_padding(stamp, tmp_path, capsys):
     assert report["periods"] == 2 and set(report["luma_mae"]) == {"shot"}
     for opts in (["--phase-frames", "4"], ["--seconds", "1"]):
         assert stamp("invalid", "--repeat-shot", "0", "--colour", "full", *opts, fixed=True)[1] == 1
+
+
+def test_raster_pair_checks_neutral_words_and_motion(stamp, capsys):
+    from pathlib import Path
+    from syncsummoner.raster import Raster, write
+
+    paths = []
+    for colour in ("bw", "full"):
+        path, status = stamp(
+            colour, "--colour", colour, "--periods", "2", "--predecessor-seed", "17", extension="ssr"
+        )
+        assert status == 0
+        paths.append(path)
+    assert cli.main(["probe", "pair", *paths]) == 0
+    other = Raster(paths[1])
+    Path(paths[0]).write_bytes(Path(paths[1]).read_bytes())
+    assert cli.main(["probe", "pair", *paths]) == 1
+    assert "chroma" in capsys.readouterr().err
+    other.records[4, 1] = 1
+    write(paths[1], other.tiles, other.records, lead=4, tail=4, strip_rows=8)
+    assert cli.main(["probe", "pair", *paths]) == 1
+    assert "schedules" in capsys.readouterr().err

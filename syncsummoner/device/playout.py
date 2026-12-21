@@ -96,8 +96,7 @@ def player_source() -> bytes:
 def to_fb565(frame: np.ndarray, *, limited_range: bool = True) -> bytes:
     """Pack an RGB float32 frame in ``[0, 1]`` into the display's RG16 words.
 
-    ``limited_range`` maps to studio swing, measured at unity gain end to end; full range
-    clips above ~92% against the chain's limited-range expectation.
+    ``limited_range`` maps to studio swing before quantisation.
     """
     if frame.ndim != 3 or frame.shape[2] != 3:
         raise ValueError(f"frame must be (H, W, 3), got {frame.shape}")
@@ -507,11 +506,13 @@ class ClipPlayer(KmsPlayer):
     """Plays a clip decoded on the Pi, so the host pushes nothing per frame."""
 
     upload_chunk: int = UPLOAD_CHUNK
+    raster = False
+    verified_digest: str | None = None
 
     @property
     def clip_path(self) -> str:
         """Where the clip sits in tmpfs."""
-        return self.path("clip.mkv")
+        return self.path("clip.ssr" if self.raster else "clip.mkv")
 
     def remote_digest(self) -> str:
         """SHA-256 of the clip the Pi holds in tmpfs, or empty when it holds none."""
@@ -523,26 +524,35 @@ class ClipPlayer(KmsPlayer):
 
         The copy is hashed on the Pi after sending, and one that differs is a :class:`PlayoutError`.
         """
+        self.verified_digest = None
+        self.raster = Path(path).suffix == ".ssr"
         want = file_digest(path)
         if self.remote_digest() == want:
+            self.verified_digest = want
             LOG.info("%s: the Pi already holds this clip (sha256 %s), so nothing is sent", path, want[:12])
             return 0
         size = Path(path).stat().st_size
         part = f"{self.clip_path}.part"
         self._runner(f"mkdir -p {self.directory} && rm -f {part} {self.clip_path}")
+        sent = 0
+        command = "gzip -dc" if self.raster else "cat"
         with open(path, "rb") as clip:
             chunks = iter(lambda: clip.read(self.upload_chunk), b"")
             for chunk in track(chunks, desc="upload", total=-(-size // self.upload_chunk), unit="chunk"):
-                self._runner(f"cat >> {part}", chunk)
+                payload = gzip.compress(chunk, GZIP_LEVEL) if self.raster else chunk
+                self._runner(f"{command} >> {part}", payload)
+                sent += len(payload)
         self._runner(f"mv {part} {self.clip_path}")
         got = self.remote_digest()
         if got != want:
             raise PlayoutError(f"the Pi's copy of {path} hashes {got or 'to nothing'}, not {want}")
-        return size
+        self.verified_digest = got
+        return sent
 
     def source_args(self) -> str:
         """Decode the uploaded clip."""
-        return f"--clip {self.clip_path}"
+        option = "--raster" if self.raster else "--clip"
+        return f"{option} {self.clip_path}"
 
     def span_args(self, spans: Sequence[tuple[int, int]] | None) -> str:
         """Play the clip's frames ``a..b-1`` of each span in turn, with no seam between them."""

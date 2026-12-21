@@ -82,3 +82,6 @@ Compare a predictor using source motion and past output at lags 1–32
 against source-only and persistence baselines. Reset history at gaps,
 hold out complete loads and shots, and report per-lag errors by program.
 Use a second shot before drawing conclusions about generalization.
+
+The [controlled history experiment](history.md) rotates predecessor
+settings and holds the target chart constant across input histories.
