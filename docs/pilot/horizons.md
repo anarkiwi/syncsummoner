@@ -168,3 +168,5 @@ and imagery and used only two effects. It cannot establish an optimal
 capture length or generalization to arbitrary new control vectors.
 Retain short charts for screening and reserve longer recordings for
 testing sustained behavior before a library-wide campaign.
+
+See the [equal-budget parameter discovery replay](discovery.md) for a test of motion-guided sampling.

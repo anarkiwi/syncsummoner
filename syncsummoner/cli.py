@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 
 from syncsummoner.campaign import cli as campaign_cli
-from syncsummoner.compose import takecheck
+from syncsummoner.compose import takecheck, temporal_cmds
 from syncsummoner.program import commands as program_cmds
 from syncsummoner.probe import archive_doctor, certify, dedupe, effects, keying
 from syncsummoner.probe import modlayer, rekey, repeatability, sweep_cmds, upgrade
@@ -607,15 +607,6 @@ def _render_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
-def _temporal_cmd(args: argparse.Namespace) -> int:
-    """Evaluate the held-out recordings named by a temporal manifest."""
-    from syncsummoner.compose.forecast import evaluate
-
-    result = evaluate(Path(args.manifest), order=args.order, bins=args.bins)
-    print(json.dumps(result, indent=2, allow_nan=False))
-    return 0
-
-
 def _judge_cmd(args: argparse.Namespace) -> int:
     """Judge finished takes from their recordings and sidecars alone, ``--jobs`` at once; no device opened."""
     from syncsummoner.compose import judge as judge_mod
@@ -935,11 +926,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
             node.add_argument("--seconds", type=float, default=30.0, help="excerpt length")
             node.add_argument("--start", type=float, default=0.0, help="where the excerpt begins")
 
-    temporal = sub.add_parser("temporal", help="evaluate multiscale surprise on held-out recordings")
-    temporal.add_argument("manifest", help="JSON with disjoint train and test temporal sidecars")
-    temporal.add_argument("--order", type=int, default=3, help="maximum output history in observations")
-    temporal.add_argument("--bins", type=int, default=8, help="training quantile bins")
-    temporal.set_defaults(func=_temporal_cmd)
+    temporal_cmds.add_parser(sub)
 
     judging = sub.add_parser(
         "judge",
