@@ -18,6 +18,8 @@ from syncsummoner.device import session as session_mod
 from syncsummoner.device import transport as transport_mod
 from syncsummoner.probe import harvest as harvest_mod
 from syncsummoner.probe import keying as keying_mod
+from syncsummoner.probe import repeatability
+from syncsummoner.probe.store import ProgramKey
 from syncsummoner.probe import runner as runner_mod
 from syncsummoner.probe import store as store_mod
 
@@ -234,7 +236,7 @@ def test_the_stall_guard_is_off_unless_asked_for(harvested, tmp_path):
 
 def test_probe_archive_lists_dark_programs_and_retries_them_when_asked(harvested, tmp_path, capsys):
     from syncsummoner.probe.archive import FrameArchive
-    from syncsummoner.probe.store import KeyKind, ProgramKey
+    from syncsummoner.probe.store import KeyKind
 
     FrameArchive(tmp_path).mark_dark("Lumarian", ProgramKey("Lumarian", "1", KeyKind.NAME_FIRMWARE), 0.4)
     assert cli.main(["probe", "archive", "--out", str(tmp_path)]) == 0
@@ -279,6 +281,70 @@ def test_probe_archive_fails_fast_with_no_ffmpeg_and_never_touches_the_rig(monke
     monkeypatch.setattr(transport_mod, "Transport", SimpleNamespace(open=unreachable))
     monkeypatch.setattr(recorder_mod.shutil, "which", lambda name: None)
     assert cli.main(["probe", "archive", "--out", str(tmp_path)]) == 1
+
+
+def test_repeat_audit_scopes_rules_to_available_profiles(monkeypatch, tmp_path):
+    audit = tmp_path / "audit.json"
+    statuses = {
+        "a": "none",
+        "b": "buffered",
+        "c": "recursive",
+        "d": "unknown",
+        "e": "none",
+        "absent": "recursive",
+    }
+    rows = [
+        {"program": name, "status": status, "bitstream": "digest", "content": "abc"}
+        for name, status in statuses.items()
+    ]
+    del rows[3]["bitstream"]
+    audit.write_text(json.dumps({"config": "hd_hdmi", "programs": rows}), encoding="utf-8")
+    profiles = {
+        name: SimpleNamespace(
+            archive_class="E2", archive_key=ProgramKey.content_env(name, "abc", "E2").digest
+        )
+        for name in "abcdef"
+    }
+    monkeypatch.setattr(cli, "_profiles_in", lambda _: profiles)
+    monkeypatch.setattr("syncsummoner.compose.features.analyze", lambda *a, **kw: None)
+    seen = {}
+
+    def search(*_, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(layers=[], duration=1, save=lambda path: None)
+
+    monkeypatch.setattr("syncsummoner.compose.planner.search", search)
+    assert cli.main(["compose", "clip", "--repeat-audit", str(audit), "--require-repeat", "e"]) == 0
+    assert seen["require_repeat"] == ["c", "d", "e", "f"]
+    profiles["a"].archive_class = ""
+    assert "a" in repeatability.required_by_audit(audit, profiles)
+    profiles["b"].archive_key = "stale"
+    with pytest.raises(ValueError, match="content differs"):
+        repeatability.required_by_audit(audit, profiles)
+
+
+def test_repeat_audit_rejects_invalid_or_ambiguous_records(tmp_path):
+    audit = tmp_path / "audit.json"
+    row = {"program": "a", "status": "none", "bitstream": "digest"}
+    for invalid in [
+        None,
+        {},
+        [None],
+        [{"program": "p"}],
+        [dict(row, status="other")],
+        [dict(row, bitstream=2)],
+        [row, row],
+    ]:
+        audit.write_text(json.dumps({"config": "hd_hdmi", "programs": invalid}), encoding="utf-8")
+        with pytest.raises(ValueError, match="repeat-audit"):
+            repeatability.required_by_audit(audit, {})
+    for raw in [
+        '{"config":"sd_hdmi","programs":[]}',
+        '{"config":"hd_hdmi","programs":[{"status":"unknown","status":"none"}]}',
+    ]:
+        audit.write_text(raw, encoding="utf-8")
+        with pytest.raises(ValueError, match="repeat-audit"):
+            repeatability.required_by_audit(audit, {})
 
 
 def test_compose_passes_the_curve_through(monkeypatch, tmp_path):

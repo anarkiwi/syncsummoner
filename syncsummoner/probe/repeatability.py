@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -10,6 +11,7 @@ from scipy.stats import rankdata
 
 from syncsummoner.device.playout import file_digest
 from syncsummoner.probe.archive import FrameArchive, stimulus_of
+from syncsummoner.probe.store import ProgramKey
 from syncsummoner.progress import track
 
 FLAGS = ("blank", "static", "flashing", "red_flashing")
@@ -106,3 +108,37 @@ def assess(runs: list[list[dict]]) -> tuple[dict, list[dict]]:
         "mean_rank_span": float(spans.mean()),
         "failures": failures,
     }, settings
+
+
+def required_by_audit(path: Path, profiles: dict) -> set[str]:
+    """Select repeat checks by program name. The audit is a screening heuristic."""
+
+    def unique(items):
+        if len(fields := dict(items)) != len(items):
+            raise ValueError("duplicate --repeat-audit field")
+        return fields
+
+    audit = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    rows = audit.get("programs") if isinstance(audit, dict) else None
+    if not isinstance(rows, list) or audit.get("config") != "hd_hdmi":
+        raise ValueError("--repeat-audit requires an hd_hdmi program history report")
+    statuses = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("program"), str) or not row["program"].strip():
+            raise ValueError("invalid --repeat-audit program")
+        name, status = row["program"], row.get("status")
+        if name in statuses or status not in ("recursive", "buffered", "none", "unknown"):
+            raise ValueError(f"invalid or duplicate --repeat-audit status for {name}")
+        bitstream = row.get("bitstream")
+        missing = status == "unknown" and bitstream is None
+        if not missing and not (isinstance(bitstream, str) and bitstream.strip()):
+            raise ValueError(f"invalid --repeat-audit bitstream for {name}")
+        if name in profiles and status != "unknown":
+            profile = profiles[name]
+            digest = row.get("content")
+            if not profile.archive_class or not isinstance(digest, str) or not digest:
+                status = "unknown"
+            elif ProgramKey.content_env(name, digest, profile.archive_class).digest != profile.archive_key:
+                raise ValueError(f"--repeat-audit content differs from profile for {name}")
+        statuses[name] = status
+    return {name for name in profiles if statuses.get(name) not in ("none", "buffered")}

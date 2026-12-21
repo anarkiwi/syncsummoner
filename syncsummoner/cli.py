@@ -19,7 +19,7 @@ from syncsummoner.campaign import cli as campaign_cli
 from syncsummoner.compose import takecheck
 from syncsummoner.program import commands as program_cmds
 from syncsummoner.probe import archive_doctor, certify, dedupe, effects, keying
-from syncsummoner.probe import modlayer, rekey, sweep_cmds, upgrade
+from syncsummoner.probe import modlayer, rekey, repeatability, sweep_cmds, upgrade
 from syncsummoner.progress import LOG, configure
 
 
@@ -434,6 +434,9 @@ def _compose_cmd(args: argparse.Namespace) -> int:
     profiles = _profiles_in(Path(args.profiles))
     if not profiles:
         raise ValueError(f"no profiles in {args.profiles}; run `syncsummoner probe run` first")
+    required = args.require_repeat
+    if args.repeat_audit:
+        required = sorted(repeatability.required_by_audit(args.repeat_audit, profiles).union(required))
     (low, high), kind = args.intensity, None if args.kind == "auto" else args.kind
     curve = Curve(args.follow, low, high, args.change_bars, args.quicken, args.passes, kind)
     fps = SESSION_FORMATS[args.format][2] if args.format else 60.0
@@ -449,7 +452,7 @@ def _compose_cmd(args: argparse.Namespace) -> int:
         fps=fps,
         seed=args.seed,
         targets=targets,
-        require_repeat=args.require_repeat,
+        require_repeat=required,
     )
     score.save(Path(args.output))
     LOG.info("%s: %d layers over %.1fs", args.output, len(score.layers), score.duration)
@@ -884,6 +887,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
         metavar="PROGRAM",
         help="require repeated measurements for this full program name or all (repeatable)",
     )
+    add("--repeat-audit", type=Path, help="use HD HDMI history to screen for required repeat checks")
     add("--kind", default="auto", help="auto, bw, colour or an explicit probe effects key")
     add("--format", help="session format the score is written for, e.g. 1080p30")
     add("-o", "--output", default="score.yaml")

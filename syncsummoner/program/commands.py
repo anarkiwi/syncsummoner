@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from . import crosscheck, predict
+from . import crosscheck, history, predict
 
 
 def add_parser(sub) -> None:
@@ -15,6 +15,10 @@ def add_parser(sub) -> None:
     )
     program_sub = program.add_subparsers(dest="program_cmd", required=True)
     program_sub.add_parser("list", help="programs found on the card copy and firmware images")
+    audit = program_sub.add_parser("history", help="audit HD HDMI block RAM feedback paths as JSON")
+    audit.add_argument("names", nargs="*", help="program names or IDs (default all)")
+    audit.add_argument("--jobs", type=int, default=1, help="parallel chip analyses")
+    audit.set_defaults(func=history.command)
     for name, text in (
         ("show", "register bits, levels, liveness and gates"),
         ("step", "can one step change it"),

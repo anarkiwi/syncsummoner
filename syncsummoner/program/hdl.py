@@ -22,7 +22,7 @@ from typing import Iterable, Mapping
 
 import numpy as np
 from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import breadth_first_order
+from scipy.sparse.csgraph import breadth_first_order, connected_components
 
 from .declared import LATCHED_REGISTERS, REGISTER_BITS, REGISTER_COUNT
 
@@ -706,8 +706,8 @@ def _ff_fanin(module: dict) -> dict[int, set[int]]:
     return out
 
 
-def decompile(tools: Tools, bitstream: bytes, pcf: Path, package: str, work: Path) -> tuple[Netlist, dict]:
-    """The chip netlist of an iCE40 bitstream with its ``registers_in`` FFs cut out into a port."""
+def chip_netlist(tools: Tools, bitstream: bytes, pcf: Path, package: str, work: Path) -> Netlist:
+    """Build the whole chip with its physical pins and block RAMs intact."""
     work.mkdir(parents=True, exist_ok=True)
     (work / "chip.bin").write_bytes(bitstream)
     tools.run(["iceunpack", "chip.bin", "chip.asc"], work)
@@ -720,8 +720,13 @@ def decompile(tools: Tools, bitstream: bytes, pcf: Path, package: str, work: Pat
         " write_verilog -noattr chip.v; write_json chip.json",
         work,
     )
+    return Netlist.load(work / "chip.json", "chip")
+
+
+def decompile(tools: Tools, bitstream: bytes, pcf: Path, package: str, work: Path) -> tuple[Netlist, dict]:
+    """The chip netlist of an iCE40 bitstream with its ``registers_in`` FFs cut out into a port."""
+    net = chip_netlist(tools, bitstream, pcf, package, work)
     found = shadow_registers(tools, work)
-    net = Netlist.load(work / "chip.json", "chip")
     module = net.module
     driver = {
         c["connections"]["Q"][0]: name
@@ -751,3 +756,102 @@ def decompile(tools: Tools, bitstream: bytes, pcf: Path, package: str, work: Pat
 def _netbit(module: dict, ref: str) -> int:
     name, idx = ref.rsplit(":", 1)
     return module["netnames"][name]["bits"][int(idx)]
+
+
+def _ram_lanes(cell):
+    """Physical columns grouped onto the active data pins for each iCE40 RAM port."""
+    pins = cell["connections"]
+    modes = cell.get("parameters", {})
+
+    def lane(port, column):
+        width = 1 << int(modes.get(port + "_MODE", "0"), 2)
+        return column // width * width + (width - 1) // 2
+
+    masked = not int(modes.get("WRITE_MODE", "0"), 2)
+    for i in range(len(pins["RDATA"])):
+        read = lane("READ", i)
+        write = lane("WRITE", i)
+        data = pins["WDATA"][write]
+        if masked and pins["MASK"][write] == "1":
+            data = "x"
+        yield data, pins["RDATA"][read]
+
+
+def memory_paths(net: Netlist) -> dict:
+    """Find writable block RAMs on HDMI pixel paths and their structural data feedback loops.
+
+    A storage vertex joins a RAM's write data to its read data. Read addresses
+    also influence outputs, including those of ROMs. Clock and write control
+    paths do not establish data recurrence.
+    """
+
+    def pixels(direction, prefix):
+        return [
+            b
+            for name, bits in net.ports(direction).items()
+            if name.startswith(prefix)
+            for b in bits
+            if isinstance(b, int)
+        ]
+
+    inputs = pixels("input", "ADV7611_D[")
+    outputs = pixels("output", "ADV7513_D[")
+    if not inputs or not outputs:
+        raise ToolError("missing HDMI pixel pins")
+    cells = net.module["cells"]
+    start = _fresh(net.module)
+    end = start + 1
+    memory = []
+    src, dst = [], []
+
+    def join(ins, outs):
+        for out in outs:
+            if isinstance(out, int):
+                src.extend(ins)
+                dst.extend([out] * len(ins))
+
+    join([start], inputs)
+    join(outputs, [end])
+    for name, cell in cells.items():
+        pins = cell["connections"]
+        if cell["type"].startswith("SB_RAM40_4K"):
+            if any(pins[p] == ["0"] for p in ("RE", "RCLKE")) or not isinstance(pins["RCLK"][0], int):
+                continue
+            lanes = set(_ram_lanes(cell))
+            join([b for b in pins["RADDR"] if isinstance(b, int)], {r for _, r in lanes})
+            if any(pins[p] == ["0"] for p in ("WE", "WCLKE")) or not isinstance(pins["WCLK"][0], int):
+                continue
+            for w, r in lanes:
+                if isinstance(w, int) and isinstance(r, int):
+                    vertex = end + 1 + len(memory)
+                    memory.append(name)
+                    join([w], [vertex])
+                    join([vertex], [r])
+        else:
+            dirs = _directions(net.design, cell)
+            ins = [
+                b
+                for p, d in dirs.items()
+                if d != "output" and p != "CLK"
+                for b in pins[p]
+                if isinstance(b, int)
+            ]
+            join(ins, (b for p, d in dirs.items() if d != "input" for b in pins[p]))
+    size = end + 1 + len(memory)
+    graph = coo_matrix((np.ones(len(src), bool), (src, dst)), shape=(size, size)).tocsr()
+    forward = breadth_first_order(graph, start, return_predecessors=False)
+    backward = breadth_first_order(graph.T.tocsr(), end, return_predecessors=False)
+    active = np.zeros(size, bool)
+    active[forward] = True
+    cone = np.zeros(size, bool)
+    cone[backward] = True
+    visible = np.flatnonzero((active & cone)[end + 1 :])
+    buffers = sorted({memory[i] for i in visible})
+    _, labels = connected_components(graph, connection="strong")
+    counts = np.bincount(labels)
+    recursive = sorted({memory[i] for i in visible if counts[labels[end + 1 + i]] > 1})
+    return {
+        "status": "recursive" if recursive else "buffered" if buffers else "none",
+        "buffers": buffers,
+        "recursive": recursive,
+    }
