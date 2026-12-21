@@ -392,7 +392,24 @@ def capture_plan(plan: str | Path, config: Any, chunk: int | None = None, attemp
     picked = range(len(chunks)) if chunk is None else [chunk]
     _structured(said, max(chunks[k].settle for k in picked))
     outs = [take_path(Path(plan).parent, said["program"], k) for k in picked]
-    records = capture(config, [chunks[k] for k in picked], outs, program=said["program"], clip=said["source"])
+    previous = naming.attempt_key(attempt - 1)
+    full_lead = attempt > 1 and any(
+        naming.read_record(naming.meta_path(out))
+        .get(previous, {})
+        .get("fault", "")
+        .startswith("LeadInTimeError:")
+        for out in outs
+    )
+    if full_lead:
+        LOG.info("%s: retrying with the full encoded lead-in after a setup timeout", said["program"])
+    records = capture(
+        config,
+        [chunks[k] for k in picked],
+        outs,
+        program=said["program"],
+        clip=said["source"],
+        full_lead=full_lead,
+    )
     for k, out, record in zip(picked, outs, records):
         meta = naming.meta_path(out)
         kept = naming.read_record(meta)

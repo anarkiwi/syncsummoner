@@ -101,7 +101,7 @@ under Passthru, the program is loaded once `ANCHOR_FRAMES` frames have started, 
 bridged by the Pi's flip log, and Passthru is loaded again after the last take. Its writes land by
 its own session's events, as a dry program's do; no other take is consulted.
 
-The lead-in holds exactly what it must (`session.lead_in_frames`): with a bypass, the start
+By default the lead-in holds only what it needs (`session.lead_in_frames`): with a bypass, the start
 state's settle and the offset's bounding (`LeadIn.bound_s`), then the wet stretch; without one,
 the anchor, the longest load timed on the rig (`device.loadtimes`), the settle and the bounding.
 Nothing is decoded before the first write. The lead-out (`session.lead_out_frames`) holds the dry
@@ -110,6 +110,12 @@ the anchor. A load past the lead-in fails `loaded_before`, and a clip whose lead
 shorter than the session's is refused before anything plays. Device waits fail as stalled once
 they see nothing for longer than the longest load timed (`render.open_rig`), unless `--stall` says
 otherwise; with no load on record and no `--stall`, a rig is not opened at all.
+
+When setup misses the first write deadline (`LeadInTimeError`), rerun the same sweep capture
+with the next attempt number (for example, `--attempt 2`). Keep the take's `.meta.json`.
+If any selected take records that fault on the preceding attempt, the session plays the entire
+encoded lead-in. The write schedule, body, lead-out and acceptance checks stay the same.
+This adds no setup time when the first attempt already used the entire lead-in.
 
 A program whose output restarts as it leaves its bypass setting stops the transmitter, and the card
 delivers nothing until it relocks. Each dry session measures that relock from its own capture log

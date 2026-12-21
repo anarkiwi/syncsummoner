@@ -174,17 +174,19 @@ def session_frames(
     )
 
 
-def clip_frames(lead_in: LeadIn, fps: float, clip: ClipLayout, *, dry: bool) -> tuple[int, int]:
+def clip_frames(
+    lead_in: LeadIn, fps: float, clip: ClipLayout, *, dry: bool, full_lead: bool = False
+) -> tuple[int, int]:
     """A session's lead-in and lead-out frames on ``clip``.
 
     The lead-out holds the longest Passthru reload timed, the only load it holds. Without a dry control the
     lead-in holds the longest load timed of any program, but no more than ``clip``'s lead-in holds: a load
     that outlasts it is a :class:`LeadInTimeError` as the session runs, so one slow load on record never
-    sizes every later session past its clip.
+    sizes every later session past its clip. A retry with full_lead uses all available setup frames.
     """
     lead, tail = session_frames(lead_in, fps, dry=dry, reload_s=loadtimes.longest(program=PASSTHRU))
     least = lead if dry else lead_in_frames(lead_in, fps, dry=False, load_s=0.0)
-    held = max(min(lead, int(clip.lead)), least)
+    held = max(int(clip.lead) if full_lead else min(lead, int(clip.lead)), least)
     if held < lead:
         LOG.warning(
             "the longest load timed needs a %d-frame lead-in and the clip holds %d: a load outlasting "
@@ -252,6 +254,7 @@ def locked_session(
     clip: ClipLayout,
     lead_in: LeadIn = LeadIn(),
     bypass: Callable[[str], Any] = declared_bypass,
+    full_lead: bool = False,
 ) -> list[Record]:
     """Record ``program`` loaded once playing every take back to back, each write sent for its frame.
 
@@ -285,7 +288,7 @@ def locked_session(
         program,
         takes,
         clip,
-        clip_frames(lead_in, fps, clip, dry=dry is not None),
+        clip_frames(lead_in, fps, clip, dry=dry is not None, full_lead=full_lead),
     )
     held["lead"] = layout.lead
     plan = np.concatenate([np.zeros(0, PLAN)] + [_shifted(t.plan, o) for t, o in zip(takes, layout.offsets)])
