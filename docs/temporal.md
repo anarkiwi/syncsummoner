@@ -120,7 +120,7 @@ recorded on separate sources with the following manifest.
 
 Frame numbers start at zero in the clip body. Segments exclude their stop.
 Omit segments to use the whole body. Each take appears once. Programs, clip
-IDs and seeds must be disjoint across folds. Source content keys supply
+IDs and seeds must be disjoint across folds by default. Source content keys supply
 default clip IDs. For compilations, label **every** segment with a stable
 clip ID and any synthetic seed, even across encodes. The evaluator checks
 declared IDs, recorded seeds and overlapping frame numbers on identical
@@ -148,6 +148,48 @@ Check coverage before interpreting those descriptive comparisons.
 
 See the [hardware evaluation](pilot/temporal.md). Musical preference still
 requires blinded paired renders before changing planning weights.
+
+## Direct motion forecasts
+
+Run `syncsummoner temporal manifest.json` with a top-level `horizons` list
+to measure future motion in 8-bit levels. A horizon of 16 predicts the
+change from frame t+15 to t+16 given output through t. A span of 16
+measures change between two frames 16 apart. The bits, order, bins and
+audio analysis above apply only when horizons are absent.
+
+```json
+{
+  "train": [{"take": "load-a.mkv.temporal.npz"}],
+  "test": [{"take": "load-b.mkv.temporal.npz", "settings": [90, 180]}],
+  "horizons": [1, 2, 4, 8, 16, 32, 64, 128],
+  "split": "loads",
+  "period": 180
+}
+```
+
+All splits require distinct recordings and matching spans. The default
+`strict` enforces the program and stimulus exclusions above. Three options
+study one program at a time. Use `stimuli` for disjoint clips and seeds,
+`loads` for repeated inputs, or `settings` for disjoint nominal control
+vectors across all selected frames, including intermediate writes.
+
+Each horizon fits separate regression trees on training takes. Compare
+`source` (known input changes ending at the target), `history` (output
+changes ending at t) and `combined` (both). The `planned` model adds
+scheduled controls to source and `full` adds them to combined. Controls
+include both endpoint states, absolute movement at the target and total
+absolute movement over the interval per slot. The initial load and signed
+scheduled deltas reconstruct these states without future arrival times.
+If any trace lacks the plan, both models are omitted and the settings
+split is unavailable.
+
+Compare MAE and RMSE against the training mean and the last observed
+one-frame motion. Optional `period` adds the latest observable motion at
+the target phase of a known loop. All models share eligible targets within
+a horizon. Histories and predictions cannot cross a reset. The
+`across_settings` subset crosses a marked setting boundary in (t, t+h].
+Unmarked changes count as `within_settings`. See the
+[held-out recording study](pilot/horizons.md).
 
 ## Adaptive expert weights
 

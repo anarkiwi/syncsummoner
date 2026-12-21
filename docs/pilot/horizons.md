@@ -1,0 +1,67 @@
+# How far ahead can we predict motion?
+
+Keep persistence as the short-term benchmark and test source plus scheduled
+controls at longer horizons. Adding output history helped on a new synthetic
+sequence for Feedback but hurt on film and on unfamiliar settings. These
+results do not justify changing planner weights or recapturing the library.
+
+## Results
+
+Mean absolute error in 8-bit levels for one-frame output change at the
+forecast endpoint. Lower is better. Planned uses the known source and
+nominal controls. Full also sees output history.
+
+| Test | Frames ahead | Persistence | Seasonal | Source | Planned | Full |
+|---|---:|---:|---:|---:|---:|---:|
+| Chart rotation | 16 | 6.873 | 2.892 | 2.298 | 0.095 | 0.168 |
+| New settings | 1 | 1.344 | 1.757 | 2.077 | 1.936 | 3.588 |
+| New settings | 16 | 2.073 | 1.774 | 2.082 | 1.503 | 1.613 |
+| New settings | 128 | 2.705 | 2.304 | 2.245 | 1.710 | 2.951 |
+| Feedback film | 16 | 2.507 | — | 2.872 | 2.820 | 2.907 |
+| Feedback film | 128 | 3.850 | — | 3.057 | 2.988 | 3.773 |
+| Feedback seed 6 | 16 | 1.748 | — | 1.740 | 1.586 | 1.472 |
+| Feedback seed 6 | 128 | 3.223 | — | 1.789 | 1.867 | 1.694 |
+
+[All horizons and baselines](horizons.csv) average take-level MAEs equally
+within each group and horizon. Each row has equal event counts per take.
+`take_folds` counts test appearances, including reuse across folds. Overlapping
+windows and repeated loads make these observations dependent.
+
+## Protocol
+
+Regenerated temporal features from 47 existing recordings (41,672 body
+frames) and ran 57 [direct forecast](../temporal.md#direct-motion-forecasts)
+manifests with horizons 1, 2, 4, 8, 16, 32, 64 and 128. Each fit uses a
+single scikit-learn regression tree with default parameters and random
+state zero. Treat results as exploratory. We selected trees after a linear
+fit extrapolated poorly on the held-out settings. Trees average observed
+responses in each leaf, bounding predictions by training values.
+
+- **chart** uses the [counterbalanced pilot](history.md) for Feedback,
+  Pinwheel, Teletect PixSort and YUV Amplifier. Per program hold out the
+  same rotation in both blocks, train on the other four loads and repeat
+  for each rotation. The 180-frame period covers predecessor and target.
+  Both blocks share seed 4 and familiar settings. A repeated pattern lets
+  the model identify phase and learn the response for a particular frame.
+- **fixed** adds Isotherm and YUV Phaser. For each program train on load A
+  and test B, then reverse. The identical 45-frame source loop and six
+  90-frame settings repeat twice. Passthru is separate in both experiments.
+- **novel** uses the six fixed effects. Train on the first three settings
+  of one load and test the last three of the other. Reverse both load roles
+  and setting halves independently. After excluding the first 14 frames
+  of each block, the half-open segments are [14,270) and [554,810) versus
+  [284,540) and [824,1080). The settings split verifies exact vector
+  separation. Use period 45 for fixed and novel.
+- **film_seen** and **reset_seen** train on all six Feedback chart loads
+  and test two continuous film loads or one 8,192-frame seed 6 recording
+  respectively. **film_strict** and **reset_strict** instead train on the
+  other three chart effects, excluding Feedback. No period is supplied.
+  Mark settings every 90 frames except on the variable seed 6 schedule,
+  where no boundaries are labelled.
+
+The aggregate hides program differences. On novel Feedback settings the
+average across horizons was 5.488 for planned versus 3.401 for persistence.
+For seed 6 at 16 frames, excluding Feedback from training raised full
+error from 1.472 to 2.539. Freeze these comparisons before testing fresh
+programs, settings and clips. Report errors by program and setting transition
+before using predicted motion to select parameters.

@@ -110,3 +110,78 @@ def test_subclips(tmp_path):
         forecast.check_split([train], [test])
     with pytest.raises(ValueError, match="both"):
         forecast.check_split([], [test])
+
+
+def test_direct_cli_scores_the_future_without_crossing_edits(tmp_path, capsys):
+    path = _manifest(tmp_path)
+    spec = json.loads(path.read_text())
+    spec.update(horizons=[1, 3])
+    spec["test"][0].update(edits=[8], settings=[5])
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    assert cli.main(["temporal", str(path)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["planned"] is False
+    first, third = report["horizons"].values()
+    assert first["events"] == 10 and third["events"] == 6
+    assert third["across_settings"]["events"] == 3
+    assert third["within_settings"]["events"] == 3
+    assert third["mae"]["persistence"] == 1
+    assert third["rmse"]["source"] == 0
+    assert third["test"][0]["events"] == third["events"]
+
+
+def test_direct_split_requires_distinct_scheduled_vectors_and_recordings(tmp_path):
+    initial = np.zeros(12, int)
+    plan = np.zeros((16, 12), int)
+    a = _record(tmp_path, "A", program="same", initial=initial, planned=plan, source_seed="4")
+    plan[1, 0] = 8
+    b = _record(tmp_path, "B", program="same", initial=initial, planned=plan, predecessor_seed="4")
+    path = tmp_path / "direct.json"
+
+    def run(split):
+        path.write_text(
+            json.dumps({"train": [a], "test": [b], "horizons": [1], "split": split, "period": 4}),
+            encoding="utf-8",
+        )
+        return forecast.evaluate(path)
+
+    with pytest.raises(ValueError, match="overlapping control"):
+        run("settings")
+    with pytest.raises(ValueError, match="disjoint"):
+        run("stimuli")
+    assert run("loads")["planned"]
+    b["segments"] = [{"start": 1, "stop": 16}]
+    result = run("settings")["horizons"]["1"]
+    assert result["events"] == 10
+    assert {"full", "planned", "seasonal"} <= result["mae"].keys()
+    assert result["mae"]["seasonal"] == 0
+    b.update(a)
+    with pytest.raises(ValueError, match="one entry"):
+        run("loads")
+
+
+@pytest.mark.parametrize("horizons", [[], [1, 1], [True], [-1], "1"])
+def test_bad_horizons(tmp_path, horizons):
+    path = _manifest(tmp_path)
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), horizons=horizons)), encoding="utf-8")
+    with pytest.raises(ValueError, match="horizons"):
+        forecast.evaluate(path)
+
+
+def test_invalid_forecast_plans_and_splits(tmp_path):
+    for fields in [
+        {"initial": [0] * 12},
+        {"initial": [0] * 12, "planned": [[0]] * 16},
+        {"initial": [1024] * 12, "planned": np.zeros((16, 12), int)},
+    ]:
+        with pytest.raises(ValueError, match="plan"):
+            forecast.load_trace(tmp_path, _record(tmp_path, "bad", **fields))
+    a, b, c = (
+        forecast.load_trace(tmp_path, _record(tmp_path, name, program=name[0])) for name in ["a", "b", "aa"]
+    )
+    with pytest.raises(ValueError, match="unknown"):
+        forecast.check_split([a], [b], split="groups")
+    with pytest.raises(ValueError, match="one program"):
+        forecast.check_split([a], [b], split="loads")
+    with pytest.raises(ValueError, match="planned"):
+        forecast.check_split([a], [c], split="settings")

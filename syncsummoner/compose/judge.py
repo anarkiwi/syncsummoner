@@ -23,6 +23,7 @@ from syncsummoner.compose.evidence import Evidence, EvidenceError
 from syncsummoner.compose.lock import Attribution, attribute_take, signal_lost
 from syncsummoner.compose.score import Layer, Score
 from syncsummoner.compose.takecheck import CheckReport, check_takes
+from syncsummoner.device.profile import PARAM_COUNT
 from syncsummoner.device.recorder import TakeReport, inspect_luma
 from syncsummoner.device.v4l2rec import FLAG_ERROR
 from syncsummoner.naming import evidence_path, meta_path, read_record
@@ -101,6 +102,32 @@ def landing_codes(rows, count):
     return codes
 
 
+def planned_controls(proof: Evidence, count: int) -> dict[str, np.ndarray]:
+    """Signed nominal steps from the verified state before clip frame zero.
+
+    Writes sharing a target and slot contribute their net change. Only scheduled
+    values enter the predictor, including when delivery is late or unobserved.
+    """
+    if not proof.loaded.get("ok"):
+        return {}
+    initial = np.asarray(proof.loaded["want"], dtype=np.int64)
+    rows = proof.landed.rows
+    rows = rows[(rows["target"] >= 0) & (rows["target"] < count)]
+    slots = rows["param"].astype(np.int64) - 1
+    if initial.shape != (PARAM_COUNT,) or np.any((slots < 0) | (slots >= initial.size)):
+        raise EvidenceError("invalid parameter layout in control plan")
+    planned = np.zeros((count, initial.size), dtype=np.int64)
+    if rows.size:
+        order = np.lexsort((rows["target"], slots))
+        slots = slots[order]
+        values = rows["value"][order].astype(np.int64)
+        first = np.r_[True, np.diff(slots) != 0]
+        previous = np.roll(values, 1)
+        previous[first] = initial[slots[first]]
+        np.add.at(planned, (rows["target"][order], slots), values - previous)
+    return {"initial": initial, "planned": planned}
+
+
 def _save_temporal(take, found, features, source, temporal, proof, clip):
     """Save aligned features and exclude transitions touching unresolved or flagged captures."""
     at = found.source_offset + np.arange(len(found.picked))
@@ -131,7 +158,12 @@ def _save_temporal(take, found, features, source, temporal, proof, clip):
         backend=temporal,
     )
     times = source.times[at]
-    stimulus = read_record(Path(f"{clip}.stimulus.json")).get("stimulus", {})
+    record = read_record(Path(f"{clip}.stimulus.json"))
+    stimulus = record.get("stimulus", {})
+    extra = planned_controls(proof, len(at))
+    predecessor = record.get("raster", {}).get("predecessor_seed")
+    if predecessor is not None:
+        extra["predecessor_seed"] = np.asarray(str(predecessor))
 
     def write(path):
         with path.open("wb") as stream:
@@ -154,6 +186,7 @@ def _save_temporal(take, found, features, source, temporal, proof, clip):
                 take_key=features.key,
                 exchanged=exchanged,
                 version=2,
+                **extra,
             )
 
     atomic_write(Path(f"{take}.temporal.npz"), write)
