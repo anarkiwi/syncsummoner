@@ -127,6 +127,9 @@ def test_direct_cli_scores_the_future_without_crossing_edits(tmp_path, capsys):
     assert third["within_settings"]["events"] == 3
     assert third["mae"]["persistence"] == 1
     assert third["rmse"]["source"] == 0
+    assert third["test"][0]["adaptive_choices"]["persistence"] == 6
+    assert third["test"][0]["cold_events"] == 6
+    assert first["mae"]["adaptive"] < first["mae"]["persistence"]
     assert third["test"][0]["events"] == third["events"]
 
 
