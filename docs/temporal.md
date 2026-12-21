@@ -192,6 +192,22 @@ counts in `adaptive_choices` and the number of forecasts made before any
 feedback in `cold_events`. These start with persistence. The trees remain
 frozen and the selector has no effect on planning.
 
+Add `"initialize": true` to a direct forecast manifest to select a
+starting expert per horizon. Each inner fold holds out one training
+program for `strict`, or one training recording for a single-program
+split. The inner split measures transfer across those groups. It can
+reuse stimuli and settings within the training set. Eligible recordings
+have equal weight within each group and each group has equal weight.
+The lowest mean absolute error wins, with the same tie order as adaptive.
+With fewer than two eligible groups, persistence starts and `folds` is zero.
+
+The `initial` field reports the winning expert and inner errors. The
+`selected` forecast uses that expert throughout, fitted on the complete
+training set. The `initialized` forecast uses it only until a result
+arrives in each run, then follows the same resolved losses as `adaptive`.
+The per-take `cold` metrics isolate this interval. The original
+`adaptive_choices` counts always describe the persistence-start baseline.
+
 Compare MAE and RMSE against the training mean and the last observed
 one-frame motion. Optional `period` adds the latest observable motion at
 the target phase of a known loop. All models share eligible targets within

@@ -158,6 +158,13 @@ def test_direct_split_requires_distinct_scheduled_vectors_and_recordings(tmp_pat
     assert result["events"] == 10
     assert {"full", "planned", "seasonal"} <= result["mae"].keys()
     assert result["mae"]["seasonal"] == 0
+    c = _record(tmp_path, "C", program="same", initial=initial, planned=plan, source_seed="4")
+    path.write_text(
+        json.dumps({"train": [a, c], "test": [b], "horizons": [1], "split": "loads", "initialize": True})
+    )
+    initial_fit = forecast.evaluate(path)["horizons"]["1"]["initial"]
+    assert initial_fit["folds"] == 2
+    assert initial_fit["expert"] == "planned"
     b.update(a)
     with pytest.raises(ValueError, match="one entry"):
         run("loads")
@@ -188,3 +195,37 @@ def test_invalid_forecast_plans_and_splits(tmp_path):
         forecast.check_split([a], [b], split="loads")
     with pytest.raises(ValueError, match="planned"):
         forecast.check_split([a], [c], split="settings")
+
+
+def test_training_only_start_and_reset(tmp_path):
+    path = _manifest(tmp_path)
+    spec = json.loads(path.read_text())
+    spec.update(initialize=True, horizons=[1])
+    spec["test"][0]["edits"] = [8]
+
+    def run():
+        path.write_text(json.dumps(spec))
+        return forecast.evaluate(path)["horizons"]["1"]
+
+    spec["train"].append(_record(tmp_path, "repeat", program="one"))
+    fallback = run()
+    assert fallback["initial"] == {"expert": "persistence", "folds": 0, "mae": {}}
+    assert fallback["mae"]["adaptive"] == fallback["mae"]["initialized"]
+    spec["train"].append(_record(tmp_path, "other"))
+    result = run()
+    assert result["initial"]["folds"] == 2
+    assert result["initial"]["expert"] == "source"
+    assert result["initial"]["mae"]["persistence"] == 1
+    assert result["mae"]["initialized"] == 0
+    assert result["mae"]["adaptive"] == pytest.approx(2 / result["events"])
+    assert result["test"][0]["cold"]["events"] == 2
+    changed = np.zeros((16, 3, 3))
+    changed[:, 0] = (np.arange(16) % 2)[:, None]
+    spec["test"] = [_record(tmp_path, "changed", changes=changed)]
+    revised = run()
+    assert revised["initial"] == result["initial"]
+    assert revised["mae"]["selected"] > revised["mae"]["initialized"] > 0
+    assert revised["mae"]["adaptive"] == 0
+    spec["initialize"] = "false"
+    with pytest.raises(ValueError, match="initialize"):
+        run()
