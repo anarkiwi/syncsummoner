@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 
-from syncsummoner.compose.horizons import Direct, examples
+from syncsummoner.compose.horizons import Direct, adaptive, examples
 
 
 def test_future_output_cannot_enter_predictors():
@@ -69,3 +69,30 @@ def test_response_learns_state_dependent_gain_on_unseen_trajectory():
 def test_invalid_arguments(args):
     with pytest.raises(ValueError):
         examples(np.ones((4, 1, 3)), **args)
+
+
+@pytest.mark.parametrize("horizon", [1, 3, 9, 50])
+def test_delayed_choices_match_online_replay(horizon):
+    rng = np.random.default_rng(91)
+    values = rng.uniform(size=(48, 2, 3))
+    values[18] = np.nan
+    values[[5, 12, 30], 1, 0] = np.nan
+    sample = examples(values, horizon, states=np.zeros((len(values), 1)))
+    names = ("persistence", "planned", "full", "history")
+    predictions = {name: rng.uniform(size=len(sample.target)) for name in names}
+    truth = values[:, 0, 1]
+    result, counts, cold = adaptive(sample, predictions, truth)
+    expected = dict.fromkeys(names, 0)
+    unresolved = 0
+    for i, target in enumerate(sample.target):
+        losses = dict.fromkeys(names, 0.0)
+        for j, previous in enumerate(sample.target[:i]):
+            if previous <= target - horizon and (previous < 18) == (target < 18):
+                for name in names:
+                    losses[name] += abs(predictions[name][j] - truth[previous])
+        unresolved += not any(losses.values())
+        winner = min(names, key=losses.get)
+        assert result[i] == predictions[winner][i]
+        expected[winner] += 1
+    assert counts == expected
+    assert cold == unresolved

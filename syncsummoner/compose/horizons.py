@@ -13,6 +13,8 @@ class Examples:
     """Eligible targets in a single trace and inputs available at each forecast origin."""
 
     target: np.ndarray
+    run: np.ndarray
+    horizon: int
     source: np.ndarray
     history: np.ndarray
     control: np.ndarray | None
@@ -77,7 +79,7 @@ def examples(
                 states[origin],
             )
         )
-    return Examples(end, x[end, :, 0], x[origin, :, 1], control, seasonal)
+    return Examples(end, run[end], horizon, x[end, :, 0], x[origin, :, 1], control, seasonal)
 
 
 @dataclass(frozen=True)
@@ -108,3 +110,25 @@ class Direct:
         for name, x in sample.designs().items():
             predictions[name] = self.trees[name].predict(x) if x.size else np.empty(0)
         return predictions
+
+
+def adaptive(sample: Examples, predictions: dict[str, np.ndarray], observed: np.ndarray):
+    """Follow the lowest absolute loss on resolved forecasts since the last reset."""
+    pair = ("planned", "full") if sample.control is not None else ("source", "combined")
+    names = ("persistence", *pair, "history")
+    forecasts = np.column_stack([predictions[name] for name in names])
+    end = sample.target
+    losses = np.abs(forecasts - observed[end, None])
+    scores = np.empty_like(losses)
+    cold = 0
+    boundaries = np.r_[0, np.flatnonzero(np.diff(sample.run)) + 1, len(end)]
+    for start, stop in zip(boundaries, boundaries[1:]):
+        targets = end[start:stop]
+        resolved = np.searchsorted(targets, targets - sample.horizon, side="right")
+        cold += int(np.count_nonzero(resolved == 0))
+        prefix = np.zeros((len(targets) + 1, len(names)))
+        np.cumsum(losses[start:stop], axis=0, out=prefix[1:])
+        scores[start:stop] = prefix[resolved]
+    choice = scores.argmin(axis=1)
+    counts = np.bincount(choice, minlength=len(names))
+    return forecasts[np.arange(len(end)), choice], dict(zip(names, counts.tolist())), cold

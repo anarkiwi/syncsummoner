@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from syncsummoner.compose.horizons import Direct, examples
+from syncsummoner.compose.horizons import Direct, adaptive, examples
 from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits, switching_bits
 from syncsummoner.device.profile import PARAM_COUNT, PARAM_MAX
 from syncsummoner.progress import track
@@ -283,6 +283,7 @@ def direct_report(train, test, horizons, *, split, period):
         crossing = []
         for t, row in zip(test, rows[len(train) :]):
             pred = fit.predict(row)
+            pred["adaptive"], choices, cold = adaptive(row, pred, t.values[:, 0, 1])
             names = list(pred)
             end = row.target
             error = np.column_stack(list(pred.values())) - t.values[end, 0, 1, None]
@@ -294,6 +295,8 @@ def direct_report(train, test, horizons, *, split, period):
                 {
                     "take_key": t.key,
                     "program": t.program,
+                    "adaptive_choices": choices,
+                    "cold_events": cold,
                     **_errors(error, slice(None), names),
                     "across_settings": _errors(error, crossed, names),
                 }

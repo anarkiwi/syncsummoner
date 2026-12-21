@@ -183,6 +183,15 @@ scheduled deltas reconstruct these states without future arrival times.
 If any trace lacks the plan, both models are omitted and the settings
 split is unavailable.
 
+The `adaptive` prediction chooses the lowest cumulative absolute error
+separately for each program load, uninterrupted run and horizon. At origin
+t, only forecasts whose targets have arrived by t contribute. Ties prefer
+persistence, then planned, full and history in that order. Without a plan,
+source and combined replace planned and full. Each take reports selection
+counts in `adaptive_choices` and the number of forecasts made before any
+feedback in `cold_events`. These start with persistence. The trees remain
+frozen and the selector has no effect on planning.
+
 Compare MAE and RMSE against the training mean and the last observed
 one-frame motion. Optional `period` adds the latest observable motion at
 the target phase of a known loop. All models share eligible targets within

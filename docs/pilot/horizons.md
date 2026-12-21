@@ -65,3 +65,44 @@ For seed 6 at 16 frames, excluding Feedback from training raised full
 error from 1.472 to 2.539. Freeze these comparisons before testing fresh
 programs, settings and clips. Report errors by program and setting transition
 before using predicted motion to select parameters.
+
+## Adaptive selection on fresh hardware captures
+
+We froze the above baselines and tested a per-load selector that follows
+the lowest cumulative absolute error. See [selection rules](../temporal.md#direct-motion-forecasts)
+and [all results](adaptive.csv). The 57 original folds reproduced the
+published baseline scores. The selector reduced error on novel settings
+at one frame from 1.344 for persistence to 1.052. At 128 frames all 4,608
+eligible forecasts there were issued before any feedback was available.
+
+Seven new 1080p30 loads used a [native chart](playout.md) with target seed
+31 and predecessor seed 37. Each had six 90-frame slots, guard 14, phase
+length 16 and setting indices 0, 2, 1, 2, 5, 2 from the memory pilot.
+Passthru used 1, 2, 3, 2, 5, 2. The Pi reused the cached recipe after
+the first load. Doctor matched all 540 Passthru codes. Mean luma error
+was 9.38 against the expected frame and 19.55 against either neighbour.
+YUV Amplifier and YUV Phaser required automatic chroma exchange. All
+3,780 body frames passed validity checks with no ambiguous landings.
+
+Each fold used period 180 and scored 359 endpoints per load per horizon.
+The first four effects from the chart experiment each trained on their
+own six earlier loads (`fresh_seen`). Isotherm and YUV Phaser each used
+all 24 earlier effect loads as training data (`fresh_unseen`). Both were
+absent from those fits, though present in the original fixed study.
+Passthru was evaluated separately against its six earlier loads.
+
+| Fresh chart | Ahead | Persistence | Planned | Full | Adaptive |
+|---|---:|---:|---:|---:|---:|
+| Familiar effects | 1 | 4.111 | 0.764 | 0.760 | 0.789 |
+| Familiar effects | 16 | 6.981 | 0.653 | 0.814 | 1.026 |
+| Familiar effects | 128 | 8.522 | 0.782 | 0.981 | 3.644 |
+| Held-out effects | 1 | 3.937 | 3.757 | 2.181 | 2.300 |
+| Held-out effects | 16 | 6.220 | 3.718 | 3.440 | 3.629 |
+| Held-out effects | 128 | 7.928 | 3.455 | 3.440 | 5.630 |
+
+Full beat adaptive on average at every horizon for the held-out effects.
+At 128 frames, 128 of 359 choices per take defaulted to persistence.
+These short loads penalize cold starts. Only two effects were held out,
+with one schedule each. Keep selection experimental. Next compare a
+starting predictor chosen on training loads alone against persistence
+on longer, independently seeded recordings before using it in planning.
