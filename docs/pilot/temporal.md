@@ -177,3 +177,32 @@ Replaying the preceding film measurements separately excluded settings
 2 and 3 on colour, and 3 on near-monochrome. Repeating a setting within a
 run and changing the input both exposed failures that comparisons between
 identical runs alone would miss.
+
+## HD HDMI program inventory
+
+The [structural screen](../program-model.md#screening-for-video-feedback)
+covered all 236 installed programs in release
+`1.0.2-p1.0.15-c1.2.0`. Matching source was available locally for 74.
+The scan used the installed HD HDMI bitstreams throughout.
+
+| Video memory path | Programs |
+| --- | ---: |
+| Recursive | 99 |
+| Buffered without a detected loop | 68 |
+| No writable block RAM path detected | 69 |
+| Unknown | 0 |
+
+All 232 program keys in the E2 colour archive matched the installed content
+and their recorded environment classes. The screen selects 97 of these
+programs for repeat checks. It selects candidates for testing. The count does not measure
+observed instability. Accounting for individual RAM lanes
+removed apparent cycles in Halation and Solarcell.
+
+Feedback had 24 recursive RAMs. Teletect PixSort had 22 among 26 video
+RAMs. Pinwheel and YUV Phaser were buffered, with two and fifteen RAMs
+respectively. Isotherm, YUV Amplifier and Passthru had no detected video
+RAM path. Applying the repeat requirement to the checked Feedback profile
+retained setpoints 0, 1, 5, 6, 7 and 11. Only Feedback in this comparison
+had a matched pair of independent fixed-shot captures. Check representatives
+from all three groups on hardware before using structural class to estimate
+repeat failure rates.

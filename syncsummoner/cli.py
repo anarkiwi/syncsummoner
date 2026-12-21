@@ -19,7 +19,7 @@ from syncsummoner.campaign import cli as campaign_cli
 from syncsummoner.compose import takecheck
 from syncsummoner.program import commands as program_cmds
 from syncsummoner.probe import archive_doctor, certify, dedupe, effects, keying
-from syncsummoner.probe import modlayer, rekey, sweep_cmds, upgrade
+from syncsummoner.probe import modlayer, rekey, repeatability, sweep_cmds, upgrade
 from syncsummoner.progress import LOG, configure
 
 
@@ -425,36 +425,10 @@ def _jsonable(obj):
     return str(obj)
 
 
-def _repeat_audit(path: Path, profiles: dict) -> set[str]:
-    """Select repeat checks by program name. The audit is a screening heuristic."""
-
-    def unique(items):
-        if len(fields := dict(items)) != len(items):
-            raise ValueError("duplicate --repeat-audit field")
-        return fields
-
-    audit = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
-    rows = audit.get("programs") if isinstance(audit, dict) else None
-    if not isinstance(rows, list) or audit.get("config") != "hd_hdmi":
-        raise ValueError("--repeat-audit requires an hd_hdmi program history report")
-    statuses = {}
-    for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get("program"), str) or not row["program"].strip():
-            raise ValueError("invalid --repeat-audit program")
-        name, status = row["program"], row.get("status")
-        if name in statuses or status not in ("recursive", "buffered", "none", "unknown"):
-            raise ValueError(f"invalid or duplicate --repeat-audit status for {name}")
-        bitstream = row.get("bitstream")
-        missing = status == "unknown" and bitstream is None
-        if not missing and not (isinstance(bitstream, str) and bitstream.strip()):
-            raise ValueError(f"invalid --repeat-audit bitstream for {name}")
-        statuses[name] = status
-    return {name for name in profiles if statuses.get(name) not in ("none", "buffered")}
-
-
 def _compose_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.compose.features import analyze
     from syncsummoner.compose.planner import Curve, search
+
     from syncsummoner.compose.render import SESSION_FORMATS
 
     profiles = _profiles_in(Path(args.profiles))
@@ -462,7 +436,7 @@ def _compose_cmd(args: argparse.Namespace) -> int:
         raise ValueError(f"no profiles in {args.profiles}; run `syncsummoner probe run` first")
     required = args.require_repeat
     if args.repeat_audit:
-        required = sorted(_repeat_audit(args.repeat_audit, profiles).union(required))
+        required = sorted(repeatability.required_by_audit(args.repeat_audit, profiles).union(required))
     (low, high), kind = args.intensity, None if args.kind == "auto" else args.kind
     curve = Curve(args.follow, low, high, args.change_bars, args.quicken, args.passes, kind)
     fps = SESSION_FORMATS[args.format][2] if args.format else 60.0
@@ -472,7 +446,13 @@ def _compose_cmd(args: argparse.Namespace) -> int:
     if not isinstance(targets, dict):
         raise ValueError("--targets needs a JSON object mapping measurements to per-bar quantiles")
     score = search(
-        profiles, features, curve=curve, fps=fps, seed=args.seed, targets=targets, require_repeat=required
+        profiles,
+        features,
+        curve=curve,
+        fps=fps,
+        seed=args.seed,
+        targets=targets,
+        require_repeat=required,
     )
     score.save(Path(args.output))
     LOG.info("%s: %d layers over %.1fs", args.output, len(score.layers), score.duration)
@@ -749,21 +729,34 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     for name in ("list", "ping", "programs"):
         device_sub.add_parser(name).set_defaults(func=_device_cmd)
     doctor = device_sub.add_parser("doctor", help="check the source host, capture card and device")
-    add = doctor.add_argument
-    add("--baseline", help="compare with a previous doctor JSON report")
-    add("--takes", nargs="+", help="diagnose recorded programs offline from takes and sidecars")
-    add("--source-host", help="ssh target driving the stimulus and the HDMI link")
-    add("--format", default="1080p30", help="session format the rig runs at")
-    add("--capture", default="/dev/video0")
-    add("--loop", action="store_true", help="also push bars through Passthru and capture them")
-    add("--latency", action="store_true", help="also measure MIDI CC latency (writes, then restores)")
-    add("--latency-params", type=_numbers(int), help="CCs to measure, e.g. 1,2,3 (default: program slots)")
-    add("--latency-rates", type=_numbers(float), help="parameter sets per second (default: pyvmancer's)")
-    add("--fix", action="store_true", help="apply safe source host fixes, then check again")
+    doctor.add_argument("--baseline", help="compare with a previous doctor JSON report")
+    doctor.add_argument(
+        "--takes", nargs="+", help="diagnose recorded programs offline from takes and sidecars"
+    )
+    doctor.add_argument("--source-host", help="ssh target driving the stimulus and the HDMI link")
+    doctor.add_argument("--format", default="1080p30", help="session format the rig runs at")
+    doctor.add_argument("--capture", default="/dev/video0")
+    doctor.add_argument(
+        "--loop", action="store_true", help="also push bars through Passthru and capture them"
+    )
+    doctor.add_argument(
+        "--latency", action="store_true", help="also measure MIDI CC latency (writes, then restores)"
+    )
+    doctor.add_argument(
+        "--latency-params",
+        type=_numbers(int),
+        help="parameters to measure, e.g. 1,2,3 (default: the program's)",
+    )
+    doctor.add_argument(
+        "--latency-rates", type=_numbers(float), help="parameter sets per second (default: pyvmancer's)"
+    )
+    doctor.add_argument("--fix", action="store_true", help="apply safe source host fixes, then check again")
     _add_route_arg(doctor)
     doctor.set_defaults(func=_doctor_cmd)
 
-    manifest = sub.add_parser("manifest", help="rebuild programs/manifest.json from .vmprog files")
+    manifest = sub.add_parser(
+        "manifest", help="rebuild a card's programs/manifest.json from its .vmprog files"
+    )
     manifest.add_argument("programs", type=Path, help="the card's programs directory")
     manifest.add_argument("--write", action="store_true", help="replace manifest.json (default: check only)")
     manifest.set_defaults(func=_manifest_cmd)
@@ -825,16 +818,26 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     collect.add_argument("--capture", default="/dev/video0")
     collect.add_argument("--out", default="archive/")
     collect.add_argument("--format", default="1080p30", help="session format the rig runs at")
-    collect.add_argument("--schedule", help="step unseen parameters from a render's schedule.json")
+    collect.add_argument(
+        "--schedule",
+        help="a render's schedule.json: parameters it could not show, stepped where they are live",
+    )
     collect.add_argument("--dwell", type=float, default=1.0, help="seconds held per setpoint")
-    collect.add_argument("--retry-dark", action="store_true", help="retry programs marked dark")
+    collect.add_argument(
+        "--retry-dark", action="store_true", help="re-run programs marked dark, re-judging them"
+    )
     _add_link_args(collect)
     _add_route_arg(collect)
     keying.add_args(collect)
     collect.set_defaults(func=_harvest_cmd)
     sweep_cmds.add_parsers(probe_sub)
-    for module in (dedupe, archive_doctor, effects, modlayer, rekey, certify, campaign_cli):
-        module.add_parser(probe_sub)
+    dedupe.add_parser(probe_sub)
+    archive_doctor.add_parser(probe_sub)
+    effects.add_parser(probe_sub)
+    modlayer.add_parser(probe_sub)
+    rekey.add_parser(probe_sub)
+    certify.add_parser(probe_sub)
+    campaign_cli.add_parser(probe_sub)
 
     profile = sub.add_parser("profile", help="inspect fitted profiles")
     profile_sub = profile.add_subparsers(dest="profile_cmd", required=True)
@@ -884,7 +887,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
         metavar="PROGRAM",
         help="require repeated measurements for this full program name or all (repeatable)",
     )
-    add("--repeat-audit", type=Path, help="use hd_hdmi history to screen for required repeat checks")
+    add("--repeat-audit", type=Path, help="use HD HDMI history to screen for required repeat checks")
     add("--kind", default="auto", help="auto, bw, colour or an explicit probe effects key")
     add("--format", help="session format the score is written for, e.g. 1080p30")
     add("-o", "--output", default="score.yaml")

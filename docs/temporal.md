@@ -204,3 +204,27 @@ quantiles. Repeat `--require-repeat` for each full program name or use
 checked entry for the chosen stimulus are then unavailable for that request.
 Other programs keep their usual eligibility. The requirement selects
 eligible programs without forcing any particular one into the score.
+
+### Screening installed programs
+
+For HD HDMI, generate a [program history report](program-model.md#screening-for-video-feedback)
+from the release used for capture. Supply it when composing.
+
+```sh
+syncsummoner program history --jobs 8 > history.json
+syncsummoner compose source.mkv --audio track.flac --profiles profiles \
+  --repeat-audit history.json --format 1080p30 -o score.yaml
+```
+
+The planner requires checked effects for programs with recursive video
+memory, failed analyses and missing rows. Explicit `--require-repeat`
+requests still apply. The audit compares the HD program content and the
+refitted profile's environment class against its archive key. A mismatch
+stops composition. Profiles without class metadata require repeats until
+refitted from a content-keyed archive. A partial audit leaves all omitted
+programs subject to the repeat requirement.
+
+Use this option for HD HDMI only. For another route, or to cover effects
+with register-only history and nonrecursive delays, name those programs
+explicitly or require repeats for all. Without the audit the existing
+selection rules still apply.

@@ -246,6 +246,7 @@ class ProgramProfile:
     #: Each measured setting's intensity and safety, by the clip's colour (``probe effects``).
     effects: dict[str, Any] = field(default_factory=dict)
     archive_key: str = ""
+    archive_class: str = ""
 
     def by_axis(self, axis: Axis) -> list[ParamSpec]:
         """Parameters assigned to a canonical axis, so gestures stay program-agnostic."""
@@ -280,6 +281,7 @@ class ProgramProfile:
             binary_hash=str(data.get("binary_hash", "")),
             effects=dict(data.get("effects") or {}),
             archive_key=str(data.get("archive_key", "")),
+            archive_class=str(data.get("archive_class", "")),
         )
 
 

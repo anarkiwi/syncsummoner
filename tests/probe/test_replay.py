@@ -170,7 +170,11 @@ def sweep(levels=(90, 95, 100, 105), *, dwell=4):
 
 def test_one_program_is_measured_fitted_and_read_from_one_decode(loop):
     reader = sweep()
+    reader.meta.update(
+        key_kind="content_env", key_digest="digest", environment={"firmware": "1.0.0", "class": "E2"}
+    )
     result = R.replay_program(Archive({"p": reader}), "p", analyzer=FakeAnalyzer(), loop=loop)
+    assert result.profile.archive_class == "E2" and result.profile.archive_key == "digest"
     assert reader.widths == [ANALYSIS_WIDTH], "one decoder, at the analysis width"
     assert [r.state_index for r in result.records] == [0, 1, 2, 3]
     assert result.profile is not None and result.profile.program == "p"

@@ -388,3 +388,44 @@ affinity (`hdl.cpus`).
   it live there, or is refused.
 - `ProgramModel.schedule(state)` gives one manual value per setting the program
   can see in a state.
+
+## Screening for video feedback
+
+Use the installed card and firmware library, the SDK rev B pin map and
+the HDL tools from the test image. No connected device is needed.
+
+```sh
+syncsummoner program history --jobs 8 > history.json
+syncsummoner program history czartroniks/Feedback Passthru > pair.json
+```
+
+The audit reads the HD HDMI bitstream in each installed package, including
+packages without public source. It identifies paths from the ADV7611 pixel
+inputs to the ADV7513 pixel outputs in the whole chip. It skips SPI register
+identification because the question concerns the video path. Each enabled
+iCE40 block RAM contributes edges from write data to read data through the
+physical columns shared by their configured port widths. A constant write
+mask can remove a lane. Read addresses can affect read data even in a ROM.
+Clock signals and write addresses are excluded from the data paths.
+
+Two directed traversals select the storage lanes reachable from input pixels
+and able to reach output pixels. A lane in a nontrivial strongly connected
+component can feed data back into its own write path, possibly through
+other memories. The sparse graph analysis is linear in vertices and edges.
+The report gives cell names, package and bitstream digests, and program
+content for comparison with the archive.
+
+| Status | Structural evidence | Default under `--repeat-audit` |
+| --- | --- | --- |
+| `recursive` | A video storage lane belongs to a cycle | Require repeats |
+| `buffered` | Video traverses writable block RAM without such a cycle | No extra requirement |
+| `none` | No such video storage lane found | No extra requirement |
+| `unknown` | The package or chip could not be analysed | Require repeats |
+
+A failed analysis produces an error in its row and a nonzero exit status.
+Review failures before using the report. Structural reachability ignores
+control settings, precise clock phasing and whether reads and writes visit
+the same addresses. A cycle may operate only within a line. State can also
+live in registers or be generated independently of input video. Treat this
+as a way to prioritize repeat measurements. It cannot establish settling
+time, safety or the absence of frame history.

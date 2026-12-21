@@ -421,6 +421,8 @@ def replay_program(
                 notes.append(f"{program}: no program info archived, so parameters stay unnamed")
         profile = fit_profile(records, specs=specs, settle=settle)
         profile.archive_key = reader.meta.get("key_digest", "")
+        if reader.meta.get("key_kind") == "content_env":
+            profile.archive_class = reader.meta.get("environment", {}).get("class", "")
     return Replayed(records, profile, found, notes)
 
 

@@ -2,6 +2,8 @@
 
 # pylint: disable=missing-function-docstring
 
+import json
+
 import pytest
 
 from syncsummoner.program import hdl
@@ -97,3 +99,44 @@ def test_video_written_and_read_once_is_buffered():
         "buffers": ["line"],
         "recursive": [],
     }
+
+
+def test_data_lanes_do_not_connect_unrelated_paths():
+    cell = ram(2, 7)
+    cell["connections"].update(WDATA=[2, 7], RDATA=[3, 7], MASK=["0", "0"])
+    assert hdl.memory_paths(chip(line=cell))["status"] == "buffered"
+    cell["connections"]["MASK"][0] = "1"
+    assert hdl.memory_paths(chip(line=cell))["status"] == "none"
+
+
+def test_ram_modes_route_data_through_shared_columns():
+    cell = ram(2, 3)
+    cell["connections"].update(WDATA=["0", 2, "0", "0"], RDATA=[3, "0", "0", "0"], MASK=["0"] * 4)
+    cell["parameters"] = {"WRITE_MODE": "10", "READ_MODE": "0"}
+    assert hdl.memory_paths(chip(line=cell))["buffers"] == ["line"]
+    cell["parameters"]["READ_MODE"] = "10"
+    assert hdl.memory_paths(chip(line=cell))["buffers"] == []
+
+
+def test_inventory_reports_uncertainty_for_unreadable_design(monkeypatch, tmp_path, quilt_bytes, capsys):
+    from syncsummoner import cli
+    from syncsummoner.program.library import Library
+    from tests.program.conftest import library_zip
+
+    release = library_zip(tmp_path / "lib.zip", {"czartroniks/quilt.vmprog": quilt_bytes})
+    library = Library(sdk=tmp_path, releases=(release,))
+    monkeypatch.setattr(Library, "default", lambda: library)
+
+    def missing(*_):
+        raise hdl.ToolError("no pin map")
+
+    monkeypatch.setattr(hdl, "chip_netlist", missing)
+    assert cli.main(["program", "history"]) == 1
+    row = json.loads(capsys.readouterr().out)["programs"][0]
+    assert row["status"] == "unknown" and row["error"] == "no pin map"
+    monkeypatch.setattr(hdl, "chip_netlist", lambda *_: chip(store=ram(2, 3)))
+    assert cli.main(["program", "history", row["program"]]) == 0
+    assert json.loads(capsys.readouterr().out)["programs"][0]["status"] == "buffered"
+    assert cli.main(["program", "history", row["program"], row["program"]]) == 1
+    monkeypatch.setattr(Library, "default", Library)
+    assert cli.main(["program", "history"]) == 1
