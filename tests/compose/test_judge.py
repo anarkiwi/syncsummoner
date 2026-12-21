@@ -32,6 +32,7 @@ class Proof:
 
     ok = True
     program = "test"
+    loaded = {"ok": True, "want": [512] * 12}
     landed = types.SimpleNamespace(rows=np.empty(0, LANDED))
 
     def lines(self):
@@ -126,9 +127,13 @@ def test_temporal_sidecar_uses_the_attributed_source_and_corrects_chroma(tmp_pat
     out = np.zeros((10, 3, 1, 1), np.uint8)
     out[7, 2] = 110
     monkeypatch.setattr(J.chroma, "exchanged", lambda _: True)
+    clip = tmp_path / "chart.ssr"
+    clip.with_suffix(".ssr.stimulus.json").write_text(
+        json.dumps({"stimulus": {"seed": 4}, "raster": {"predecessor_seed": 0}}), encoding="utf-8"
+    )
     J.judge_take(
         take,
-        clip="clip",
+        clip=clip,
         config=CONFIG,
         program="test",
         temporal="cpu",
@@ -137,6 +142,9 @@ def test_temporal_sidecar_uses_the_attributed_source_and_corrects_chroma(tmp_pat
     )
     with np.load(f"{take}.temporal.npz") as result:
         np.testing.assert_array_equal(result["source_frame"], [2, 3, 4])
+        assert str(result["source_seed"]) == "4" and str(result["predecessor_seed"]) == "0"
+        np.testing.assert_array_equal(result["initial"], [512] * 12)
+        np.testing.assert_array_equal(result["planned"], np.zeros((3, 12)))
         np.testing.assert_array_equal(result["capture"], [5, 7, 9])
         np.testing.assert_array_equal(np.asarray(result["changes"])[1, 2], 0)
         np.testing.assert_array_equal(np.asarray(result["changes"])[1, 1], [0, 110, 0])
@@ -149,3 +157,26 @@ def test_landing_codes():
     rows["last"] = [2, 2, 4, np.iinfo(np.int64).max]
     rows["param"] = [1, 12, 2, 3]
     np.testing.assert_array_equal(J.landing_codes(rows, 8), [0, 0, 2049, -1, -1, 0, -1, -1])
+
+
+def test_planned_controls_are_causal_even_for_overlapping_and_out_of_order_writes():
+    proof = Proof()
+    rows = np.zeros(7, dtype=LANDED)
+    rows["target"] = [3, 0, 0, -1, 0, 2, 4]
+    rows["param"] = [1, 1, 12, 1, 1, 12, 1]
+    rows["value"] = [100, 0, 1023, 234, 345, 10, 234]
+    rows["sent"] = -1
+    proof.landed = types.SimpleNamespace(rows=rows)
+    planned = J.planned_controls(proof, 4)["planned"]
+    assert planned.dtype == np.int64
+    expected = np.zeros((4, 12), dtype=np.int64)
+    expected[0, 0], expected[0, 11] = -167, 511
+    expected[2, 11], expected[3, 0] = -1013, -245
+    np.testing.assert_array_equal(planned, expected)
+    rows["landed"], rows["sent"], rows["wire"] = 1, 1, 0
+    np.testing.assert_array_equal(J.planned_controls(proof, 4)["planned"], expected)
+    rows["param"][0] = 0
+    with pytest.raises(J.EvidenceError):
+        J.planned_controls(proof, 4)
+    proof.loaded = {"ok": False}
+    assert not J.planned_controls(proof, 4)

@@ -8,7 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
+from syncsummoner.compose.horizons import Direct, examples
 from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits, switching_bits
+from syncsummoner.device.profile import PARAM_COUNT, PARAM_MAX
 from syncsummoner.progress import track
 
 
@@ -28,6 +30,8 @@ class Trace:
     seeds: set
     frames: np.ndarray
     audio: Path | None
+    states: np.ndarray | None
+    selected: np.ndarray
 
 
 def _markers(indices, count):
@@ -69,8 +73,24 @@ def load_trace(root: Path, spec: dict) -> Trace:
         n = len(times)
         source = str(saved["source_key"])
         labels, seeds, selected, starts = _segments(spec, source, n)
-        if seed := str(saved.get("source_seed", "")):
-            seeds.add(seed)
+        for key in ("source_seed", "predecessor_seed"):
+            if seed := str(saved.get(key, "")):
+                seeds.add(seed)
+        states = None
+        if "planned" in saved or "initial" in saved:
+            if "planned" not in saved or "initial" not in saved:
+                raise ValueError("incomplete control plan")
+            delta, initial = np.asarray(saved["planned"]), np.asarray(saved["initial"])
+            if (
+                delta.shape != (n, PARAM_COUNT)
+                or initial.shape != (PARAM_COUNT,)
+                or delta.dtype.kind != "i"
+                or initial.dtype.kind not in "iu"
+            ):
+                raise ValueError("expected a signed 12-slot plan and initial state")
+            states = (initial + np.cumsum(delta, axis=0)) / PARAM_MAX
+            if np.any((states < 0) | (states > 1)):
+                raise ValueError("planned controls outside 10-bit range")
         landings = np.asarray(saved["landings"])
         valid = selected & saved["valid"] & (landings >= 0)
         events = {k: _markers(spec.get(k, []), n) for k in ("source_cuts", "settings", "edits")}
@@ -106,10 +126,19 @@ def load_trace(root: Path, spec: dict) -> Trace:
             seeds,
             np.asarray(saved["source_frame"])[selected],
             root / spec["audio"] if spec.get("audio") else None,
+            states,
+            selected,
         )
 
 
-def check_split(train, test):
+def _vectors(traces):
+    for trace in traces:
+        if trace.states is None:
+            raise ValueError("settings split requires planned controls")
+        yield from map(tuple, trace.states[trace.selected])
+
+
+def check_split(train, test, *, split="strict"):
     """Reject repeated recordings and any overlap between training and evaluation groups."""
     if not train or not test:
         raise ValueError("supply both training and held-out recordings")
@@ -118,10 +147,20 @@ def check_split(train, test):
         raise ValueError("supply one entry per recording")
     if any(not np.array_equal(t.spans, train[0].spans) for t in all_takes):
         raise ValueError("inconsistent temporal spans")
+    if split not in ("strict", "loads", "stimuli", "settings"):
+        raise ValueError("unknown forecast split")
+    if split != "strict" and len({t.program for t in all_takes}) != 1:
+        raise ValueError("within-program splits require one program")
+    if split == "settings":
+        if not set(_vectors(train)).isdisjoint(_vectors(test)):
+            raise ValueError("overlapping control vectors across training and test")
+        return
+    if split == "loads":
+        return
     for a in train:
         for b in test:
-            if a.program == b.program or a.clips & b.clips or a.seeds & b.seeds:
-                raise ValueError("training and test sets must have disjoint programs, clips and seeds")
+            if (split == "strict" and a.program == b.program) or a.clips & b.clips or a.seeds & b.seeds:
+                raise ValueError("training and test overlap groups required to be disjoint by the split")
             if a.source == b.source and np.intersect1d(a.frames, b.frames, assume_unique=True).size:
                 raise ValueError("overlapping source frames across training and test")
 
@@ -160,6 +199,10 @@ def evaluate(manifest: Path, *, order: int = 3, bins: int = 8) -> dict:
     """Score each lag independently. On the frame target also compare prior multiscale changes."""
     spec = json.loads(manifest.read_text(encoding="utf-8"))
     train, test = ([load_trace(manifest.parent, r) for r in spec[k]] for k in ("train", "test"))
+    if "horizons" in spec:
+        split = spec.get("split", "strict")
+        check_split(train, test, split=split)
+        return direct_report(train, test, spec["horizons"], split=split, period=spec.get("period"))
     check_split(train, test)
     traces = train + test
     sizes = [len(t.times) for t in traces]
@@ -199,4 +242,71 @@ def evaluate(manifest: Path, *, order: int = 3, bins: int = 8) -> dict:
                 reports.append(_test_report(trace, {k: v[at:end] for k, v in models.items()}))
                 at = end
             report["test"] = reports
+    return report
+
+
+def _errors(error, mask, names):
+    """Matched-support errors in digital levels."""
+    e = error[mask]
+    if not e.size:
+        return {"events": 0}
+    return {
+        "events": len(e),
+        "mae": dict(zip(names, np.abs(e).mean(axis=0).tolist())),
+        "rmse": dict(zip(names, np.sqrt((e * e).mean(axis=0)).tolist())),
+    }
+
+
+def direct_report(train, test, horizons, *, split, period):
+    """Evaluate frozen direct models at each requested horizon, separately by recording."""
+    if (
+        not isinstance(horizons, list)
+        or not horizons
+        or any(not isinstance(h, int) or isinstance(h, bool) or h < 1 for h in horizons)
+        or len(set(horizons)) != len(horizons)
+    ):
+        raise ValueError("horizons must be distinct positive frame counts")
+    traces = train + test
+    controls = all(t.states is not None for t in traces)
+    report = {
+        "split": split,
+        "period": period,
+        "planned": controls,
+        "train": [t.key for t in train],
+        "horizons": {},
+    }
+    for h in track(horizons, desc="direct prediction", unit="horizon"):
+        rows = [examples(t.values, h, states=t.states if controls else None, period=period) for t in traces]
+        fit = Direct.fit(rows[: len(train)], [t.values[:, 0, 1] for t in train])
+        per_take = []
+        errors = []
+        crossing = []
+        for t, row in zip(test, rows[len(train) :]):
+            pred = fit.predict(row)
+            names = list(pred)
+            end = row.target
+            error = np.column_stack(list(pred.values())) - t.values[end, 0, 1, None]
+            errors.append(error)
+            changes = np.cumsum(t.events["settings"])
+            crossed = changes[end] != changes[end - h]
+            crossing.append(crossed)
+            per_take.append(
+                {
+                    "take_key": t.key,
+                    "program": t.program,
+                    **_errors(error, slice(None), names),
+                    "across_settings": _errors(error, crossed, names),
+                }
+            )
+        error = np.concatenate(errors)
+        if not error.size:
+            raise ValueError(f"no eligible test events at horizon {h}")
+        crossed = np.concatenate(crossing)
+        report["horizons"][str(h)] = {
+            "train_events": sum(len(r.target) for r in rows[: len(train)]),
+            **_errors(error, slice(None), names),
+            "across_settings": _errors(error, crossed, names),
+            "within_settings": _errors(error, ~crossed, names),
+            "test": per_take,
+        }
     return report
