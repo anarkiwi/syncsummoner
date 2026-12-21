@@ -337,3 +337,41 @@ def test_additional_axes_resolve_equal_intensities_and_survive_serialization(aud
     for key, values in [("colour", [0]), ("structure", [np.nan] * bars), ("intensity", []), ("missing", [])]:
         with pytest.raises(ValueError, match=key):
             P.search(profiles, features, targets={key: values})
+
+
+def test_checked_palette_requires_both_safety_and_explicit_acceptance():
+    profiles = _profiles(("a",))
+    entry = profiles["a"].effects["colour"]
+    entry["repeatability"] = {"runs": 2}
+    safe = [s for s in entry["settings"] if s["safe"]]
+    safe[0]["repeatability"] = {"accepted": True}
+    safe[1]["repeatability"] = {"accepted": False}
+    safe[2]["repeatability"] = {"accepted": 1}
+    for setting in entry["settings"]:
+        if not setting["safe"]:
+            setting["repeatability"] = {"accepted": True}
+    palette = P.palettes(profiles, "colour")[0]
+    assert palette.setpoints.tolist() == [safe[0]["setpoint"]]
+    assert palette.quantile.tolist() == [0.5]
+    safe[0]["repeatability"]["accepted"] = False
+    assert P.clip_kind(None, profiles)[0] == "bw"
+
+
+def test_required_repeats_filter_before_kind_selection_and_preserve_other_programs(audio):
+    name = "vendor/Filter, one"
+    profiles = _profiles((name, "legacy"))
+    features = Features(audio=audio, video=_video(audio.duration, chroma=0.0))
+    profiles[name].effects["bw"]["repeatability"] = {"runs": 1}
+    entry = profiles[name].effects["colour"]
+    entry["repeatability"] = {"runs": 2}
+    for setting in entry["settings"]:
+        setting["repeatability"] = {"accepted": True}
+    limited = P.search(profiles, features, require_repeat=[name])
+    assert limited.meta["kind"] == "bw"
+    assert [layer.program for layer in limited.layers] == ["legacy"]
+    checked = P.search(profiles, features, require_repeat=["all"])
+    assert checked.meta["kind"] == "colour" and checked.meta["require_repeat"] == ["all"]
+    assert [layer.program for layer in checked.layers] == [name]
+    assert [p.program for p in P.palettes(profiles, "bw")] == ["legacy", name]
+    with pytest.raises(ValueError, match="unknown --require-repeat program: Filter"):
+        P.search(profiles, features, require_repeat=["all", "Filter"])

@@ -18,17 +18,8 @@ import numpy as np
 from syncsummoner.campaign import cli as campaign_cli
 from syncsummoner.compose import takecheck
 from syncsummoner.program import commands as program_cmds
-from syncsummoner.probe import (
-    archive_doctor,
-    certify,
-    dedupe,
-    effects,
-    keying,
-    modlayer,
-    rekey,
-    sweep_cmds,
-    upgrade,
-)
+from syncsummoner.probe import archive_doctor, certify, dedupe, effects, keying
+from syncsummoner.probe import modlayer, rekey, sweep_cmds, upgrade
 from syncsummoner.progress import LOG, configure
 
 
@@ -451,7 +442,15 @@ def _compose_cmd(args: argparse.Namespace) -> int:
     targets = json.loads(Path(args.targets).read_text(encoding="utf-8")) if args.targets else {}
     if not isinstance(targets, dict):
         raise ValueError("--targets needs a JSON object mapping measurements to per-bar quantiles")
-    score = search(profiles, features, curve=curve, fps=fps, seed=args.seed, targets=targets)
+    score = search(
+        profiles,
+        features,
+        curve=curve,
+        fps=fps,
+        seed=args.seed,
+        targets=targets,
+        require_repeat=args.require_repeat,
+    )
     score.save(Path(args.output))
     LOG.info("%s: %d layers over %.1fs", args.output, len(score.layers), score.duration)
     print(args.output)
@@ -878,6 +877,13 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     add("--change-bars", type=float, help="mean bars between effect changes (default: a phrase)")
     add("--quicken", type=float, default=0.0, help="-1 to 1: how far the drive speeds effect changes")
     add("--passes", type=int, help="most programs to use, one capture each (default: all)")
+    add(
+        "--require-repeat",
+        action="append",
+        default=[],
+        metavar="PROGRAM",
+        help="require repeated measurements for this full program name or all (repeatable)",
+    )
     add("--kind", default="auto", help="auto, bw, colour or an explicit probe effects key")
     add("--format", help="session format the score is written for, e.g. 1080p30")
     add("-o", "--output", default="score.yaml")

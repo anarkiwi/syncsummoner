@@ -7,7 +7,7 @@ on downbeats (:func:`changes`), each run of bars on the program whose settings m
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
@@ -189,6 +189,33 @@ def assign(cost: np.ndarray, passes: int | None = None) -> np.ndarray:
     return np.asarray(kept)[_route(cost[:, kept])[1]]
 
 
+def _checked(entry: dict) -> bool:
+    """The effect was evaluated across multiple runs."""
+    return entry.get("repeatability", {}).get("runs", 0) >= 2
+
+
+def _eligible(entry: dict):
+    """Safe settings with an explicit pass wherever repeatability was checked."""
+    checked = _checked(entry)
+    for setting in entry.get("settings", ()):
+        if setting["safe"] and (not checked or setting.get("repeatability", {}).get("accepted") is True):
+            yield setting
+
+
+def _require_repeat(profiles: Mapping[str, ProgramProfile], required: Sequence[str]):
+    """Remove unchecked entries of required programs before choosing the stimulus."""
+    names = set(required)
+    unknown = names.difference(profiles, {"all"})
+    if unknown:
+        raise ValueError(f"unknown --require-repeat program: {', '.join(sorted(unknown))}")
+    result = dict(profiles)
+    for name in profiles if "all" in names else names:
+        profile = profiles[name]
+        effects = {key: entry for key, entry in profile.effects.items() if _checked(entry)}
+        result[name] = replace(profile, effects=effects)
+    return result
+
+
 def clip_kind(video: VideoFeatures | None, profiles: Mapping[str, ProgramProfile], kind: str | None = None):
     """The measured clip the source is nearer in RMS chroma, with the source's chroma and each clip's.
 
@@ -199,6 +226,8 @@ def clip_kind(video: VideoFeatures | None, profiles: Mapping[str, ProgramProfile
     for profile in profiles.values():
         for name, entry in profile.effects.items():
             if kind is None and "family" in entry:
+                continue
+            if _checked(entry) and not any(_eligible(entry)):
                 continue
             sigma.setdefault(name, []).append(chroma_sigma(max(entry["saturation"])))
     clips = {name: float(np.median(found)) for name, found in sorted(sigma.items())}
@@ -222,7 +251,7 @@ def palettes(profiles: Mapping[str, ProgramProfile], kind: str, axes: Sequence[s
     """Every program's safe settings measured on the ``kind`` clip, quantiles taken over them all."""
     found = []
     for name in sorted(profiles):
-        settings = [s for s in profiles[name].effects.get(kind, {}).get("settings", ()) if s["safe"]]
+        settings = list(_eligible(profiles[name].effects.get(kind, {})))
         if not settings:
             LOG.info("%s: no safe setting measured on the %s clip", name, kind)
             continue
@@ -293,19 +322,23 @@ def search(
     fps: float = 60.0,
     seed: int = 0,
     targets: Mapping[str, Sequence[float]] | None = None,
+    require_repeat: Sequence[str] = (),
 ) -> Score:
     """A score of measured settings, one a bar, its program changing on the curve's downbeats.
 
     Each run of bars goes to a program by :func:`assign`, costed by each bar's distance to that program's
     nearest safe setting, which the bar then plays. A run's first setting is written from when its program
     last left the screen, unseen, so it has settled by the cut. Optional targets add one quantile
-    per bar for each named measurement alongside the intensity curve.
+    per bar for each named measurement alongside the intensity curve. require_repeat limits
+    named programs (or all) to effect entries with repeatability checks.
     """
     curve = curve or Curve()
     audio = features.audio
     if audio is None:
         raise ValueError("composing needs the track's beats")
     duration = features.duration or audio.duration
+    if require_repeat:
+        profiles = _require_repeat(profiles, require_repeat)
     kind, source, clips = clip_kind(features.video, profiles, curve.kind)
     LOG.info(
         "composing for the %s clip: source chroma %s, clips %s",
@@ -351,6 +384,7 @@ def search(
         cuts=cuts,
         meta={
             "kind": kind,
+            **({"require_repeat": sorted(set(require_repeat))} if require_repeat else {}),
             "source_chroma": source,
             "clip_chroma": clips,
             "curve": asdict(curve),
