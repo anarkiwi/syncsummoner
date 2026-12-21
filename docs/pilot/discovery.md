@@ -87,3 +87,5 @@ to history as well as reload noise. These distances do not measure visual
 appeal or enforce output safety. A useful follow-up is to test whether
 repeating uncertain Sobol discoveries improves reliability on recursive
 effects before spending more captures on a new search strategy.
+
+See the [selective repeat study](repeats.md) for reload priorities and a four-load audit.

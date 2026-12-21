@@ -3,12 +3,13 @@
 # pylint: disable=missing-function-docstring
 
 import json
+from itertools import combinations
 
 import numpy as np
 import pytest
 
 from syncsummoner import cli
-from syncsummoner.compose.discovery import compare, propose, score
+from syncsummoner.compose.discovery import compare, propose, repeat_errors, repeats, score
 
 
 def _take(root, name, order, **extra):
@@ -100,3 +101,68 @@ def test_reject_incomparable_loads(tmp_path):
         run(_take(tmp_path, "late", order, landings=np.ones(24, int)))
     with pytest.raises(ValueError, match="repeated"):
         run(_take(tmp_path, "different", order, changes=np.arange(216).reshape(24, 3, 3)))
+
+
+@pytest.mark.parametrize("paired", [False, True])
+def test_selective_error_matches_exhaustive_uniform_budget(paired):
+
+    rng = np.random.default_rng(5)
+    a, b, c, test = rng.uniform(size=(4, 6, 9))
+    chosen = np.array([1, 3])
+    actual = repeat_errors([a, b, c, test], chosen, paired=paired)
+    baseline = (a + b) / 2 if paired else a
+    expected = np.sort([a, b, c], axis=0)[1]
+
+    def loss(indices):
+        predicted = baseline.copy()
+        predicted[list(indices)] = expected[list(indices)]
+        return np.mean(abs(predicted - test))
+
+    assert actual["selective"] == pytest.approx(loss(chosen))
+    assert actual["uniform"] == pytest.approx(np.mean([loss(k) for k in combinations(range(6), 2)]))
+    assert actual["all"] == pytest.approx(loss(range(6)))
+    assert actual["baseline"] == pytest.approx(loss([]))
+
+
+def test_repeat_selection_uses_only_available_loads(tmp_path, capsys):
+    def take(name, order, response):
+        signal = np.repeat([response[i] for i in order], 6)
+        changes = np.zeros((24, 3, 3))
+        changes[:, 1:] = signal[:, None, None]
+        return str(_take(tmp_path, name, order, changes=changes, longer=changes[:, None]))
+
+    first = take("A", [0, 1, 2, 3], [1, 2, 3, 40])
+    second = take("B", [3, 2, 1, 0], [1, 70, 3, 40])
+    third = take("C", [2, 1, 0, 3], [1, 2, 3, 4])
+    test = take("D", [1, 3, 0, 2], [1, 2, 3, 4])
+    args = ["repeats", first, "--period", "6", "--guard", "1", "--count", "1"]
+
+    def run(*more):
+        assert cli.main([*args, *more]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    single = run()
+    assert single["indices"] == [3] and single["extra_slots"] == 2
+    assert run("--audit", second, third, test)["indices"] == single["indices"]
+    paired = run("--second", second, "--audit", third, test)
+    assert paired["indices"] == [1] and paired["extra_slots"] == 1
+    assert paired["mae"]["improved"] == 1
+    assert paired["mae"]["selective"] == 9
+    assert paired["mae"]["uniform"] > 9
+    assert run("--second", second)["indices"] == [1]
+
+
+def test_invalid_repeat_audit(tmp_path):
+    a, b, c = [_take(tmp_path, k, range(4)) for k in "abc"]
+
+    def run(count, *audit):
+        return repeats(a, None, period=6, guard=1, count=count, audit=audit)
+
+    with pytest.raises(ValueError, match="count"):
+        run(4)
+    with pytest.raises(ValueError, match="four loads"):
+        run(1, b, c)
+    with pytest.raises(ValueError, match="distinct takes"):
+        run(1, b, c, b)
+    with pytest.raises(ValueError, match="distinct"):
+        repeats(_take(tmp_path, "duplicate", [1, 2, 2]), None, period=6, guard=1, count=1)
