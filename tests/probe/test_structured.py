@@ -104,7 +104,14 @@ def test_fixed_shot_plan_identity_and_moving_padding(stamp, tmp_path, capsys):
         assert record["family"] == "fixed-v1" and record["stimulus"]["repeat_shot"] == 8
         said = {"source": path, "regions": {"structured": record, "shot_frames": shot}}
         assert archive_doctor.shot_aligned({"p": said}).ok
-        assert _structured(said) == record
+        from syncsummoner.probe.locked import SweepError
+
+        with pytest.raises(SweepError, match="guard of at least 15"):
+            _structured(said, 2)
+        said["regions"]["guard_frames"] = guard
+        assert _structured(said, 2) == record
+        with pytest.raises(SweepError, match="guard of at least 16"):
+            _structured(said, 3)
         key, entry = effects.entry_of(tmp_path, dict(record, clip=path, sha256=decoded.content_key(path)), [])
         assert key.startswith("fixed-v1-") and "phases" not in entry
         record["stimulus"]["repeat_shot"] += 1

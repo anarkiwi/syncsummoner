@@ -634,6 +634,9 @@ ss compose source.mkv --audio track.flac --profiles profiles/ --format 1080p30 \
      --follow 0.5 --intensity 0,1 [--change-bars 8] [--quicken 0] [--passes 8] -o score.yaml
 ```
 
+For stateful programs, [require repeat measurements](temporal.md#repeatability-before-composition)
+with `probe effects --repeat-archive` and `compose --require-repeat`.
+
 The composer plays only settings `probe effects` measured safe, whole and as measured
 ([design.md §12](design.md#12-effect-mapping)), so run it on every profile first. The source picks
 the clip whose settings are used, black and white or colour, by its chroma (`--kind` forces one).

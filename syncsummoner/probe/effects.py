@@ -25,6 +25,7 @@ from threadpoolctl import threadpool_limits
 
 from syncsummoner import aesthetics
 from syncsummoner.device.stored import captures
+from syncsummoner.probe import repeatability
 from syncsummoner.probe.archive import EXCHANGED, GAP, FrameArchive, stimulus_of
 from syncsummoner.probe.chroma import SWAP
 from syncsummoner.probe.footage import motion_span
@@ -160,7 +161,9 @@ def program_effects(
     if reader is None:
         raise FileNotFoundError(f"{program}: no committed archive in {archive.directory}")
     stimulus = stimulus_of(reader.meta)
-    groups = _groups(reader.rows)
+    rows = reader.rows
+    groups = _groups(rows)
+    ambiguous = {row.setpoint for row in rows if row.ambiguity}
     wanted = {frame: k for k, (_, pairs) in groups.items() for frame, _ in pairs}
     held: dict[int, np.ndarray] = {}
     out = []
@@ -179,7 +182,10 @@ def program_effects(
         if index in wanted:
             held[index] = frame
         while current is not None and all(f in held for f, _ in groups[current][1]):
-            out.append(_measure(current, groups[current], held, clip, reader.fps, thumbs, stimulus))
+            result = _measure(current, groups[current], held, clip, reader.fps, thumbs, stimulus)
+            if current in ambiguous:
+                result["ambiguous"] = True
+            out.append(result)
             current = next(pending, None)
     while current is not None:
         LOG.warning("%s: setpoint %d has captures past the end of its video", program, current)
@@ -210,7 +216,13 @@ def _measure(
     found = aesthetics.effect(source, output, fps=fps, motion=motion)
     if thumbs is not None:
         thumbs[int(setpoint)] = thumb(source[motion], output[motion])
-    return {"setpoint": int(setpoint), "params": [int(p) for p in params], **found.as_dict()}
+    bounds = [int(shown[run[0]]), int(shown[run[-1]]) + 1]
+    return {
+        "window": bounds,
+        "setpoint": int(setpoint),
+        "params": [int(p) for p in params],
+        **found.as_dict(),
+    }
 
 
 def summarise(settings: Sequence[dict[str, Any]]) -> dict[str, Any]:
@@ -219,11 +231,10 @@ def summarise(settings: Sequence[dict[str, Any]]) -> dict[str, Any]:
     def span(values: list[float]) -> list[float] | None:
         return [float(min(values)), float(max(values))] if values else None
 
-    flags = ("blank", "static", "flashing", "red_flashing")
     return {
         "settings": len(settings),
         "safe": sum(bool(s["safe"]) for s in settings),
-        **{flag: sum(bool(s[flag]) for s in settings) for flag in flags},
+        **{flag: sum(bool(s[flag]) for s in settings) for flag in repeatability.FLAGS},
         "intensity": span([s["intensity"] for s in settings]),
         "safe_intensity": span([s["intensity"] for s in settings if s["safe"]]),
     }
@@ -281,7 +292,12 @@ def lookup(settings: Sequence[dict[str, Any]], params: Sequence[int]) -> dict[st
     within = near <= max(radius, float(near[nearest]))
     return {
         "intensity": float(settings[nearest]["intensity"]),
-        "safe": bool(all(settings[i]["safe"] for i in np.flatnonzero(within))),
+        "safe": bool(
+            all(
+                settings[i]["safe"] and settings[i].get("repeatability", {}).get("accepted", True)
+                for i in np.flatnonzero(within)
+            )
+        ),
         "nearest": int(settings[nearest]["setpoint"]),
         "distance": float(near[nearest]),
     }
@@ -314,6 +330,7 @@ def measure(
     ffmpeg: str = "ffmpeg",
     sheets: str | Path | None = None,
     executor: Callable[..., Executor] = ProcessPoolExecutor,
+    clip_cache: dict | None = None,
 ) -> dict[str, tuple[dict, list[dict]]]:
     """Every named program's stimulus record and setting effects, ``jobs`` programs at a time.
 
@@ -340,13 +357,18 @@ def measure(
         for name in names:
             meta = committed[name]
             stimulus = stimulus_of(meta)
-            frames = clip_frames(
-                Path(directory) / stimulus["clip"],
-                width=int(meta["width"]),
-                height=int(meta["height"]),
-                strip_px=int(stimulus["strip_px"]),
-                ffmpeg=ffmpeg,
-            )
+            key = (stimulus.get("sha256"), meta["width"], meta["height"], stimulus["strip_px"])
+            frames = clip_cache.get(key) if clip_cache is not None else None
+            if frames is None:
+                frames = clip_frames(
+                    Path(directory) / stimulus["clip"],
+                    width=int(meta["width"]),
+                    height=int(meta["height"]),
+                    strip_px=int(stimulus["strip_px"]),
+                    ffmpeg=ffmpeg,
+                )
+                if clip_cache is not None and key[0]:
+                    clip_cache[key] = frames
             job = pool.submit(
                 _one, str(directory), name, str(frames.filename), ffmpeg, str(sheets) if sheets else None
             )
@@ -384,13 +406,23 @@ def entry_of(directory: str | Path, stimulus: dict, settings: list[dict]) -> tup
     return profile_kind(record), entry
 
 
-def write_effects(path: Path, kind: str, entry: dict, settings: list[dict]) -> bool:
+def write_effects(path: Path, kind: str, entry: dict, settings: list[dict], *, protect: bool = False) -> bool:
     """Put ``entry`` and its ``settings`` under ``kind`` in the profile at ``path``; False with none there."""
     from syncsummoner.probe.fit import load_profile, save_profile  # pylint: disable=import-outside-toplevel
 
     if not path.is_file():
         return False
     profile = load_profile(path)
+    if "repeatability" in entry:
+        identity = entry["repeatability"]["identity"]
+        if (
+            profile.archive_key != identity["key_digest"]
+            or profile.program != identity["program"]
+            or profile.firmware != identity["environment"]["firmware"]
+        ):
+            raise ValueError(f"{path}: repeat program or firmware differs from profile, run probe refit")
+    if protect and "repeatability" in profile.effects.get(kind, {}) and "repeatability" not in entry:
+        raise ValueError(f"{path}: checked {kind} effects require --repeat-archive")
     profile.effects = {**profile.effects, kind: {**entry, "settings": settings}}
     save_profile(profile, path)
     return True
@@ -398,16 +430,38 @@ def write_effects(path: Path, kind: str, entry: dict, settings: list[dict]) -> b
 
 def _effects_cmd(args: argparse.Namespace) -> int:
     programs = None if args.program == "all" else args.program.split(",")
-    found = measure(args.archive, programs, jobs=args.jobs, ffmpeg=args.ffmpeg, sheets=args.sheets)
-    written = []
+    evidence = (
+        repeatability.provenance([args.archive, *args.repeat_archive], programs)
+        if args.repeat_archive
+        else {}
+    )
+    names = list(evidence) if args.repeat_archive else programs
+    options = {"jobs": args.jobs, "ffmpeg": args.ffmpeg, "clip_cache": {} if args.repeat_archive else None}
+    found = measure(args.archive, names, sheets=args.sheets, **options)
+    repeats = [measure(directory, names, **options) for directory in args.repeat_archive]
+    checked = {}
     for program, (stimulus, settings) in sorted(found.items()):
         kind, entry = entry_of(args.archive, stimulus, settings)
+        if repeats:
+            for directory, run in zip(args.repeat_archive, repeats):
+                if profile_kind(stimulus_record(directory, run[program][0])) != kind:
+                    raise ValueError(f"{program}: repeat stimulus differs")
+            report, settings = repeatability.assess([settings, *(run[program][1] for run in repeats)])
+            entry["repeatability"] = {**evidence[program], **report}
+        checked[program] = (kind, entry, settings)
+    written = []
+    for program, (kind, entry, settings) in checked.items():
         path = profile_path(args.profiles, slug(program))
-        if write_effects(path, kind, entry, settings):
+        if write_effects(path, kind, entry, settings, protect=True):
             written.append(str(path))
         else:
             LOG.warning("%s: no profile at %s to write its effects into", program, path)
         print(json.dumps({"program": program, "kind": kind, **entry}))
+    if repeats and (
+        len(written) != len(checked)
+        or any(not entry["repeatability"]["accepted"] for _, entry, _ in checked.values())
+    ):
+        return 1
     return 0 if written else 1
 
 
@@ -417,6 +471,12 @@ def add_parser(probe_sub: Any) -> None:
         "effects", help="each archived setting's intensity and safety, into its program's profile"
     )
     cmd.add_argument("--archive", required=True, help="the committed archive directory")
+    cmd.add_argument(
+        "--repeat-archive",
+        action="append",
+        default=[],
+        help="independent archive of the same sweep (repeatable)",
+    )
     cmd.add_argument("--profiles", required=True, help="the profiles to write each program's effects into")
     cmd.add_argument("--program", default="all", help="comma-separated program names, or all")
     cmd.add_argument("--jobs", type=int, default=1, help="programs measured at once")

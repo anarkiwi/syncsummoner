@@ -318,6 +318,10 @@ def test_compose_passes_the_curve_through(monkeypatch, tmp_path):
             "3",
             "--kind",
             "bw",
+            "--require-repeat",
+            "vendor/Filter, one",
+            "--require-repeat",
+            "Other",
             "-o",
             str(tmp_path / "score.yaml"),
         ]
@@ -325,6 +329,7 @@ def test_compose_passes_the_curve_through(monkeypatch, tmp_path):
     want = {"follow": 0.9, "low": 0.2, "high": 0.7, "bars": 2.0, "quicken": -0.5, "passes": 3, "kind": "bw"}
     assert dataclasses.asdict(seen["curve"]) == want
     assert seen["targets"] == {"structure": [0.25]}
+    assert seen["require_repeat"] == ["vendor/Filter, one", "Other"]
 
 
 @pytest.mark.parametrize(

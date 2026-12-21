@@ -19,6 +19,7 @@ from scipy.stats import rankdata
 
 from syncsummoner import naming
 from syncsummoner.naming import slug
+from syncsummoner.probe.repeatability import FLAGS, by_setpoint
 from syncsummoner.progress import LOG, stage, track
 
 __all__ = [
@@ -44,19 +45,12 @@ __all__ = [
 
 #: The per-setting measures a canary is judged on.
 MEASURES = ("intensity", "colour")
-#: The safety flags reported per setting, which do not gate.
-FLAGS = ("blank", "static", "flashing", "red_flashing")
 #: How many times the runs' own disagreement a canary may sit from its archive.
 NOISE_MARGIN = 2.0
 #: The least tolerance, as a share of the archived measure's p10 to p90 spread.
 SPREAD_FLOOR = 0.05
 #: Quantiles bounding the archived spread.
 SPREAD_QUANTILES = (0.1, 0.9)
-
-
-def by_setpoint(settings: Sequence[Mapping[str, Any]]) -> dict[int, Mapping[str, Any]]:
-    """Settings keyed by setpoint."""
-    return {int(s["setpoint"]): s for s in settings}
 
 
 def paired(a: Sequence[Mapping], b: Sequence[Mapping], measure: str) -> tuple[np.ndarray, np.ndarray]:
