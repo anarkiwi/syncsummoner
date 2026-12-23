@@ -170,3 +170,50 @@ Build the NVIDIA runtime with CUDA temporal analysis enabled and run on an attac
 docker build -f Dockerfile.gpu --build-arg TEMPORAL_CUDA=1 -t syncsummoner:temporal .
 docker run --rm --gpus all -v "$PWD:/work" syncsummoner:temporal judge take.mkv --source timecoded.mkv --temporal cuda
 ```
+
+## Structured chart motion
+
+For a `structured-v1` stimulus the judge selects one attributed capture per
+clip frame and inspects each shot from the start of forward motion through
+the end of reverse motion. A shot with incomplete motion, an ambiguous or
+flagged capture, or an internal capture discontinuity gets a null entry in
+`judged.motion_windows`. Each measured entry includes picture counts,
+correlation, frozen and usable. Check the picture count to distinguish a
+uniform field from a held image. The take requires a strict majority of
+measured windows usable and a majority of measured frames carrying a
+picture. No measured windows means unusable. The test measures output
+activity. Input tracking and persistence need separate checks.
+
+### Paired classifier study
+
+Install the development dependencies including `pystoneburner`. Label each
+take's expected usability independently of the classifier. Supply a JSON
+object keyed by recording ID, with paths relative to the manifest.
+
+```json
+{
+  "example": {
+    "take": "takes/example.mkv",
+    "stimulus": "chart.ssr.stimulus.json",
+    "usable": true
+  }
+}
+```
+
+Use the recording's feature, lock, V4L2 and temporal sidecars from
+`judge --temporal auto`. Each recording must contain whole shots and
+continuous valid attribution. Set `bits` on the case for strip widths
+other than 16. Use a fresh private output directory on local storage.
+
+```sh
+python -m tools.motionstudy cases.json build/motion
+stoneburner --db build/motion/study.sqlite show STUDY_ID
+```
+
+The command prints the study ID and development decisions. Each recording
+is one unit with three protected cases covering the labelled take, a held
+frame and a uniform field. The baseline samples every fourth capture
+through the tail. The aligned arm checks all selected frames together.
+The phases arm checks each motion interval. Stoneburner records gains and
+losses separately and blocks nomination on any case regression.
+Development nominations require independent confirmation before promotion.

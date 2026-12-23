@@ -7,7 +7,7 @@ one attribution is handed to the evidence, the picture check and the take check 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -19,6 +19,7 @@ from syncsummoner.compose import chroma, frameline, locktake
 from syncsummoner.compose.cut import Cut
 from syncsummoner.compose.evidence import Evidence, EvidenceError
 from syncsummoner.compose.lock import Attribution, attribute_take, signal_lost
+from syncsummoner.compose.motion import structured_picture
 from syncsummoner.compose.score import Layer, Score
 from syncsummoner.compose.takecheck import CheckReport, check_takes
 from syncsummoner.device.profile import PARAM_COUNT
@@ -44,6 +45,7 @@ class Judged:
     proof: Evidence
     report: TakeReport
     check: CheckReport | None = None
+    windows: tuple[TakeReport | None, ...] = ()
 
     def lines(self) -> list[str]:
         """The attribution, the evidence lines, the picture and any take check, one per line."""
@@ -124,6 +126,18 @@ def planned_controls(proof: Evidence, count: int) -> dict[str, np.ndarray]:
     return {"initial": initial, "planned": planned}
 
 
+def capture_masks(picked, ambiguity, log):
+    """Valid captures and discontinuities before each selected frame."""
+    valid = ambiguity == 0
+    breaks = np.zeros(len(picked), bool)
+    if log is not None:
+        lost = signal_lost(log) | ((log["flags"] & FLAG_ERROR) != 0)
+        valid &= ~lost[picked]
+        run = frameline.segments(log["t_ns"], log["sequence"])
+        breaks[1:] = np.diff((run + np.cumsum(lost))[picked]) != 0
+    return valid, breaks
+
+
 def _save_temporal(take, found, features, source, temporal, proof, clip):
     """Save aligned features and exclude transitions touching unresolved or flagged captures."""
     at = found.source_offset + np.arange(len(found.picked))
@@ -136,14 +150,7 @@ def _save_temporal(take, found, features, source, temporal, proof, clip):
     if exchanged:
         out[:, [1, 2]] = out[:, [2, 1]]
     LOG.info("%s: measuring temporal changes on %s", take, temporal)
-    valid = ambiguity == 0
-    breaks = np.zeros(len(at), bool)
-    if features.log is not None:
-        log = features.log
-        lost = signal_lost(log) | ((log["flags"] & FLAG_ERROR) != 0)
-        valid &= ~lost[picked]
-        run = frameline.segments(log["t_ns"], log["sequence"])
-        breaks[1:] = np.diff((run + np.cumsum(lost))[picked]) != 0
+    valid, breaks = capture_masks(picked, ambiguity, features.log)
     spans = (1, 2, 4, 8, 16, 32)
     values = multiscale_changes(
         source.small[found.source_offset : found.source_offset + len(at)],
@@ -229,7 +236,15 @@ def judge_take(
     evidence_path(take).write_text(proof.to_json(), encoding="utf-8")
     if temporal:
         _save_temporal(take, found, features, source, temporal, proof, clip)
-    report = inspect_luma(features.luma, start=found.first_capture)
+    record = read_record(Path(f"{clip}.stimulus.json"))
+    windows = ()
+    if record.get("family") == "structured-v1":
+        picked = found.picked
+        ambiguity = found.ambiguity[picked] if found.ambiguity is not None else np.zeros_like(picked)
+        masks = capture_masks(picked, ambiguity, features.log)
+        report, windows = structured_picture(features.luma[picked], record, *masks)
+    else:
+        report = inspect_luma(features.luma, start=found.first_capture)
     check = None
     if score is not None:
         played, cuts = one_program(score, program)
@@ -249,7 +264,7 @@ def judge_take(
             json.dumps({"lines": check.lines(), "failed": [str(s) for s in check.failed]}, indent=1),
             encoding="utf-8",
         )
-    return Judged(Path(take), program, found, features, proof, report, check)
+    return Judged(Path(take), program, found, features, proof, report, check, windows)
 
 
 def recorded(take: str | Path, options: dict) -> dict:
@@ -316,6 +331,10 @@ def _record(take: str | Path, options: dict, *, defer=False):
             "usable": bool(judged.report.usable),
             **({} if judged.check is None else {"check_failed": [str(s) for s in judged.check.failed]}),
         }
+        if getattr(judged, "windows", ()):
+            result["motion_windows"] = [
+                {**asdict(w), "usable": w.usable} if w is not None else None for w in judged.windows
+            ]
         if defer and options.get("temporal"):
             temporal = judged.found, judged.proof
     return result, temporal
