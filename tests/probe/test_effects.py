@@ -234,6 +234,17 @@ def test_measure_runs_each_program_and_draws_its_sheet(tmp_path, monkeypatch):
     assert found["P"][1][0]["intensity"] == 0.3 and (tmp_path / "sheets" / "P.png").is_file()
 
 
+def test_failed_measurement_stops_admission_before_the_next_clip(tmp_path, monkeypatch):
+    committed(tmp_path, monkeypatch, [0.0, 0.0])
+
+    def failed(*_args):
+        raise ValueError("unreadable clip")
+
+    monkeypatch.setattr(fx, "_one", failed)
+    with pytest.raises(ValueError, match="unreadable clip"):
+        fx.measure(tmp_path, ["P", "absent"], jobs=1, executor=ThreadPoolExecutor)
+
+
 def test_the_command_writes_effects_into_the_profile_by_clip_colour(tmp_path, monkeypatch, capsys):
     profiles = committed(tmp_path, monkeypatch, [0.0, 0.0])
     real = fx.measure

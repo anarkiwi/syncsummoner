@@ -68,11 +68,20 @@ syncsummoner judge takes/take-*.mkv --source timecoded.mkv [--score score.yaml] 
 ```
 
 Every command logs each stage and its elapsed time to stderr (`-v` for detail,
-`-q` for silence) and draws a progress bar where the work is countable; stdout
+`-q` for warnings and errors) and draws a progress bar where the work is countable; stdout
 carries only what was written. A render is the length both inputs cover, muxes
 the track back in, and fades up from black and silence and back down.
 [docs/workflow.md](docs/workflow.md) is the whole thing end to end, on the rig,
 through `docker run`.
+
+## Offline workers
+
+Gateburner schedules archive refits, effect measurements, program analyses,
+gating, take checks, judging and parallel decoding. Each pool prints a
+`gateburner status DIRECTORY` command to stderr, including with `-q`.
+Run it to inspect active tasks, worker memory and failures. Profiles live
+under `.gateburner/` in the working directory and can be removed after the
+run. In Docker, use a writable working directory and `/venv/bin/gateburner`.
 
 ## Layout
 

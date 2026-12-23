@@ -12,13 +12,14 @@ import importlib
 import multiprocessing
 import os
 from contextlib import closing, contextmanager
-from concurrent.futures import Executor, ProcessPoolExecutor, as_completed
+from concurrent.futures import Executor, ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Iterable, Iterator, NamedTuple
 
 import cv2  # pylint: disable=no-member  ; cv2 is a compiled extension pylint cannot introspect
+import gateburner as gb
 import numpy as np
 from scipy.stats import norm
 from threadpoolctl import threadpool_limits
@@ -455,7 +456,7 @@ def replay(
     log: Callable[[str], None] | None = None,
     jobs: int | None = None,
     loop: Any = None,
-    executor: Callable[..., Executor] = ProcessPoolExecutor,
+    executor: Callable[..., Executor] = gb.ProcessPoolExecutor,
     **kwargs: Any,
 ) -> dict[str, Replayed]:
     """Every named program's refit, keyed by name; all committed ones by default.
@@ -480,19 +481,22 @@ def replay(
     for name, clip in clips.items():
         if clip not in played:
             played[clip] = clip_series(archive, committed[name])
-    workers = max(1, min(int(jobs or len(os.sched_getaffinity(0))), len(names) or 1))
+    workers = max(1, min(int(jobs or gb.capacity()), len(names) or 1))
     # A forked child inherits OpenCV's thread pool mid-state and can hang in it; a fresh one, started
     # under SINGLE_THREADED, also loads its BLAS without a pool per core.
     options = (
         {"initializer": _single_threaded, "mp_context": multiprocessing.get_context("forkserver")}
-        if executor is ProcessPoolExecutor
+        if executor in (gb.ProcessPoolExecutor, ProcessPoolExecutor)
         else {}
     )
+    if executor is gb.ProcessPoolExecutor:
+        options["label"] = lambda _fn, args, _kwargs: f"replay {args[1]}"
     shipped = analyzer.__name__ if isinstance(analyzer, ModuleType) else analyzer
     out = {}
     with _environment(SINGLE_THREADED), executor(max_workers=workers, **options) as pool:
-        futures = {
-            pool.submit(
+
+        def submit(name):
+            return pool.submit(
                 replay_program,
                 archive,
                 name,
@@ -500,12 +504,11 @@ def replay(
                 loop=reference,
                 series=played.get(clips.get(name)),
                 **kwargs,
-            ): name
-            for name in names
-        }
-        progress = track(as_completed(futures), desc="refit", total=len(names), unit="program")
-        for done, future in enumerate(progress, 1):
-            name, result = futures[future], future.result()
+            )
+
+        results = gb.completed(submit, names, workers)
+        progress = track(results, desc="refit", total=len(names), unit="program")
+        for done, (name, result) in enumerate(progress, 1):
             for message in result.notes:
                 note(message)
             if result.records:

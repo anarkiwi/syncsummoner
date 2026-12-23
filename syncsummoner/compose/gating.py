@@ -6,10 +6,10 @@ with the gate move that makes it live there, at the same instant, or refused.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
+import gateburner as gb
 import numpy as np
 
 from syncsummoner.progress import LOG, track
@@ -112,15 +112,11 @@ class ModelGate:
             jobs.setdefault(self.key(state, p), (state, p))
         todo = [job for key, job in jobs.items() if key not in self._seen]
         if todo:
-            with ThreadPoolExecutor(max_workers=cpus()) as pool:
-                list(
-                    track(
-                        pool.map(lambda job: self.live(*job), todo),
-                        total=len(todo),
-                        desc="gating",
-                        unit="state",
-                    )
-                )
+            workers = min(cpus(), len(todo))
+            with gb.ThreadPoolExecutor(workers, label=lambda _, args, kw: f"parameter {args[1]}") as pool:
+                done = gb.completed(lambda job: pool.submit(self.live, *job), todo, workers)
+                for _ in track(done, total=len(todo), desc="gating", unit="state"):
+                    pass
 
     def __call__(self, auto: Automation) -> Automation:
         start = self.start()

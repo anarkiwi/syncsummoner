@@ -19,6 +19,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+import gateburner as gb
 import numpy as np
 
 from syncsummoner.device.playout import digest_into
@@ -357,7 +358,7 @@ def decode(
     if Path(path).suffix == ".ssr":
         raster = Raster(path)
         return _raster_segment(raster, spec, 0, raster.count, ffmpeg, lambda _: None)
-    workers = workers or len(os.sched_getaffinity(0))
+    workers = workers or gb.capacity()
     pts, key, base, width = packets(path, ffmpeg=ffmpeg)
     stored = Stored.of(path)
     if stored is not None:
@@ -394,7 +395,7 @@ def decode(
             keep = found["times"] < float(edges[index + 1]) - 0.5 * float(base)
             return {k: v[keep] for k, v in found.items()}
 
-        with ThreadPoolExecutor(max_workers=len(edges)) as pool:
+        with gb.ThreadPoolExecutor(len(edges), label=lambda _, args, kw: f"{path} segment {args[0]}") as pool:
             parts = list(pool.map(one, range(len(edges))))
     out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
     expected = pts * float(base)

@@ -10,17 +10,16 @@ from __future__ import annotations
 import heapq
 import json
 import itertools
-import multiprocessing
 import os
 import re
 import threading
 import warnings
 from collections import defaultdict, deque
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Mapping, Sequence
 
+import gateburner as gb
 import numpy as np
 from dd import cudd
 
@@ -125,10 +124,9 @@ def each_program(fn: Callable, names: Sequence, jobs: int, desc: str, *lead, **k
     if jobs == 1:
         yield from track((fn(n, *lead, memory, **kwargs) for n in names), total=len(names), desc=desc)
         return
-    context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(max_workers=jobs, mp_context=context) as pool:
-        done = as_completed([pool.submit(fn, n, *lead, memory, **kwargs) for n in names])
-        yield from track((f.result() for f in done), total=len(names), desc=desc)
+    with gb.ProcessPoolExecutor(jobs, label=lambda _, args, kw: args[0]) as pool:
+        done = gb.completed(lambda name: pool.submit(fn, name, *lead, memory, **kwargs), names, jobs)
+        yield from track((result for _, result in done), total=len(names), desc=desc)
 
 
 def memory_limit(
