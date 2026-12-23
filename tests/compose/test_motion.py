@@ -74,6 +74,7 @@ def test_stoneburner_replay(tmp_path, monkeypatch):
     monkeypatch.setattr(motionstudy, "recorded_attribution", lambda *a, **k: found)
     monkeypatch.setattr(motionstudy, "read_log", lambda _: None)
     result = motionstudy.study(manifest, tmp_path / "study")
+    assert result["spent"] == 2
     assert "phases" in result["nominations"]
     assert result["arms"]["phases"]["losses"] == []
     parallel = motionstudy.study(manifest, tmp_path / "concurrent", workers=3)
@@ -86,6 +87,14 @@ def test_stoneburner_replay(tmp_path, monkeypatch):
     found.complete = False
     with pytest.raises(ValueError, match="continuous"):
         motionstudy.study(manifest, tmp_path / "broken")
+    plan = json.loads((tmp_path / "broken" / "plan.json").read_bytes())
+    assert plan["protected_cases"] == {"moving": {"correct": ["take", "held", "uniform"]}}
+    assert set(plan["sources"]) == {"motionstudy.py", "motion.py", "recorder.py"}
+    found.complete = True
+    incomplete = {arm: {"correct": {"take": 1, "held": 1}} for arm in ("stride", "aligned", "phases")}
+    monkeypatch.setattr(motionstudy, "replay", lambda *_: incomplete)
+    with pytest.raises(ValueError, match="case"):
+        motionstudy.study(manifest, tmp_path / "missing-control")
 
 
 def test_study_rejects_ambiguous_labels_and_partial_shots():
@@ -95,3 +104,17 @@ def test_study_rejects_ambiguous_labels_and_partial_shots():
         motionstudy.evaluate(data, 0, picked, CHART, "false")
     with pytest.raises(ValueError, match="whole shots"):
         motionstudy.evaluate(data, 0, picked[:-1], CHART, True)
+
+
+def test_study_rejects_duplicate_recordings_and_invalid_worker_count(tmp_path):
+    manifest = tmp_path / "cases.json"
+    output = tmp_path / "study"
+    with pytest.raises(ValueError, match="workers"):
+        motionstudy.study(manifest, output, workers=0)
+    np.savez(tmp_path / "one.temporal.npz", take_key="same", source_key="source")
+    (tmp_path / "chart.json").write_text(json.dumps(CHART), encoding="utf8")
+    case = {"take": "one", "stimulus": "chart.json", "usable": True}
+    manifest.write_text(json.dumps({"a": case, "b": case}), encoding="utf8")
+    with pytest.raises(ValueError, match="duplicate recording"):
+        motionstudy.study(manifest, output)
+    assert not output.exists()
