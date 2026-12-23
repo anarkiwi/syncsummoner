@@ -281,3 +281,18 @@ def test_archived_bypass_programs_keep_their_bypass_switch(program_id):
     assert dry_state(None, lambda info: found) == {11: 1023}
     _, own = predict.regimes(built, built.initial(), np.zeros(0, dtype=LANDED), 2)
     assert 11 in own and set(own) == {d.parameter_id for d in built.params if 7 <= d.parameter_id <= 11}
+
+
+def _probe_gate(preset, program, library, cache, memory):
+    found = ProgramModel(program, library, cache=cache / preset, method="bdd")
+    found.memory = memory
+    found.prepare([{1}, {2}])
+    state = found.initial() if preset == "initial" else found.preset(preset)
+    return preset, found.reach(state, [1], timing=0)[1]
+
+
+def test_parallel_program_workers_build_their_own_analyses(tiny, tmp_path):
+    jobs = observe.each_program(
+        _probe_gate, ["Gain", "initial"], 2, "gate", tiny.program, tiny.library, tmp_path
+    )
+    assert dict(jobs) == {"initial": [], "Gain": [6, 7, 8, 9]}

@@ -97,7 +97,7 @@ COPY pyproject.toml README.md LICENSE ./
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir \
         pytest pytest-cov pytest-xdist pytest-timeout \
     && /venv/bin/pip install --no-cache-dir \
-        "numpy>=1.24" "scipy>=1.11" "opencv-python-headless>=4.9" "scikit-image>=0.22"
+        "gateburner>=0.1.0,<0.2" "numpy>=1.24" "scipy>=1.11" "opencv-python-headless>=4.9" "scikit-image>=0.22"
 
 # The image the rig is driven from: ffmpeg for capture and mastering, ssh for the Pi.
 FROM hdl AS runtime
@@ -121,6 +121,7 @@ RUN /venv/bin/pip install --no-deps -e . \
     && /venv/bin/black --check . \
     && /venv/bin/pylint syncsummoner tests tools \
     && /venv/bin/lint-imports \
+    && /venv/bin/gateburner check --static \
     && /venv/bin/pysayme check --behaviour
 
 FROM deps-full AS test

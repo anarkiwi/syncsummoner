@@ -1,23 +1,16 @@
-"""Batch ordering with skewed tasks."""
+"""Worker ownership during composed analyses."""
 
-from concurrent.futures import Future
+import gateburner as gb
+import pytest
 
-from syncsummoner.parallel import ordered
+from syncsummoner.parallel import CURRENT, analysis
 
 
-def test_slow_first_job_does_not_block_admission_or_reorder_duplicates():
-    """The second slot can finish both remaining jobs while the first is pending."""
-    first = Future()
-    submitted = []
-
-    def submit(item):
-        submitted.append(item)
-        if len(submitted) == 1:
-            return first
-        result = Future()
-        result.set_result((item, len(submitted)))
-        if len(submitted) == 3:
-            first.set_result(("a", 1))
-        return result
-
-    assert ordered(submit, ["a", "b", "a"], 2, "batch") == [("a", 1), ("b", 2), ("a", 3)]
+def test_failed_analysis_releases_its_worker_context():
+    """A failed take must not affect placement of the next take."""
+    ctx = gb.Context("cpu")
+    with pytest.raises(ValueError):
+        with analysis(ctx):
+            assert CURRENT.get() is ctx
+            raise ValueError
+    assert CURRENT.get() is None

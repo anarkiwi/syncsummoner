@@ -1,17 +1,18 @@
-"""Bounded batch collection for offline jobs that require input order."""
+"""Worker ownership for offline analysis that can also run as part of a larger job."""
 
-from collections.abc import Callable, Sequence
-from concurrent.futures import Future
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import gateburner as gb
 
-from syncsummoner.progress import track
+CURRENT: ContextVar[gb.Context | None] = ContextVar("analysis", default=None)
 
 
-def ordered[T, R](submit: Callable[[T], Future[R]], items: Sequence[T], workers: int, desc: str) -> list[R]:
-    """Report completions immediately and restore order by position, including duplicate inputs."""
-    done = gb.completed(lambda pair: submit(pair[1]), enumerate(items), workers)
-    results = [None] * len(items)
-    for (index, _), result in track(done, desc=desc, total=len(items)):
-        results[index] = result
-    return results
+@contextmanager
+def analysis(ctx: gb.Context):
+    """Keep subordinate program and picture analyses within the current allocation."""
+    token = CURRENT.set(ctx)
+    try:
+        yield
+    finally:
+        CURRENT.reset(token)

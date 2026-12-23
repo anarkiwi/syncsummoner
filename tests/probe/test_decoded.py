@@ -69,6 +69,7 @@ def test_a_recording_is_decoded_once_then_read_from_its_cache(tmp_path, monkeypa
     monkeypatch.setattr(D, "decode", lambda *a, **k: pytest.fail("decoded twice"))
     again = D.features(path, SPEC)
     assert again.key == first.key and len(again) == 12
+    assert again.cached and first.cached and again.nbytes >= first.nbytes > 0
     assert np.array_equal(again.luma, first.luma) and np.array_equal(again.small, first.small)
     assert again.log["sequence"].tolist() == list(range(12)) and np.array_equal(again.times, first.times)
     path.touch()

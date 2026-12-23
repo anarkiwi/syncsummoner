@@ -23,6 +23,7 @@ import gateburner as gb
 import numpy as np
 from dd import cudd
 
+from syncsummoner.parallel import analysis
 from syncsummoner.progress import track
 
 CONTROL = re.compile(r"^registers_in_(\d+)$")
@@ -124,9 +125,17 @@ def each_program(fn: Callable, names: Sequence, jobs: int, desc: str, *lead, **k
     if jobs == 1:
         yield from track((fn(n, *lead, memory, **kwargs) for n in names), total=len(names), desc=desc)
         return
-    with gb.ProcessPoolExecutor(jobs, label=lambda _, args, kw: args[0]) as pool:
-        done = gb.completed(lambda name: pool.submit(fn, name, *lead, memory, **kwargs), names, jobs)
-        yield from track((result for _, result in done), total=len(names), desc=desc)
+    tasks = ((fn, name, lead, memory, kwargs) for name in names)
+    yield from gb.run(
+        tasks, _program, workers=jobs, window=jobs, total=len(names), label=lambda task: f"{desc} {task[1]}"
+    )
+
+
+@gb.stage(precision="double")
+def _program(task, ctx):
+    fn, name, lead, memory, kwargs = task
+    with analysis(ctx):
+        return fn(name, *lead, memory, **kwargs)
 
 
 def memory_limit(

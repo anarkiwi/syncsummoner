@@ -102,7 +102,7 @@ syncsummoner --stall 25 probe timecode --synthetic 4 --repeat-shot 8 \
 ## Held-out prediction
 
 Generate [v2 sidecars](judging.md#temporal-measurements) with
-`judge --temporal cpu` or `judge --temporal cuda`. Run
+`judge --temporal auto`, `judge --temporal cpu` or `judge --temporal cuda`. Run
 `syncsummoner temporal split.json --bins 8 --order 3 > scores.json`.
 Paths are relative to the manifest. For example, use two different programs
 recorded on separate sources with the following manifest.

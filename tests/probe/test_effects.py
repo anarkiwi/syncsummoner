@@ -16,6 +16,7 @@ from syncsummoner.device.profile import ProgramProfile, Source
 from syncsummoner.probe import effects as fx
 from syncsummoner.probe.archive import GAP, FrameRow
 from syncsummoner.probe.fit import load_profile, save_profile
+from syncsummoner.probe.store import ProgramKey
 
 H, W = 192, 200
 
@@ -165,6 +166,23 @@ def test_a_clip_is_decoded_once_cropped_and_scaled_then_memory_mapped(tmp_path):
     assert np.array_equal(frames, again)
     with pytest.raises(RuntimeError, match="failed"):
         list(fx.decode(tmp_path / "missing.mkv", width=W, height=H, strip_px=0))
+
+
+@needs_ffmpeg
+def test_effects_pipeline_matches_the_played_clip(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    archive = fx.FrameArchive(tmp_path)
+    clip = tmp_path / "clip.mkv"
+    make_clip(clip)
+    recording = archive.scratch("P")
+    shutil.copyfile(clip, recording)
+    rows = [FrameRow(i, "P", (0,) * 12, 0, shown=i) for i in range(6)]
+    stimulus = {"kind": "footage", "clip": clip.name, "strip_px": 8}
+    archive.commit("P", ProgramKey("P", "test"), recording, rows, width=W, height=H, stimulus=stimulus)
+    played, (setting_result,) = fx.measure(tmp_path)["P"]
+    assert played == stimulus
+    assert setting_result["window"] == [0, 6]
+    assert setting_result["intensity"] == pytest.approx(0.0, abs=1e-6)
 
 
 @needs_ffmpeg

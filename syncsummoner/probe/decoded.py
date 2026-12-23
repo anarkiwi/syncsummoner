@@ -13,7 +13,6 @@ import os
 import re
 import subprocess
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -106,8 +105,16 @@ class Features:
     luma ``(n, h, w)``, ``small`` calibration-size YUV ``(n, 3, h, w)``, ``log`` the V4L2 frame log or None.
     """
 
-    def __init__(self, arrays: Mapping[str, np.ndarray], key: str):
+    def __init__(self, arrays: Mapping[str, np.ndarray], key: str, *, cached=False):
+        self.cached = cached
         self._arrays, self.key, self._got = arrays, key, {}
+
+    @property
+    def nbytes(self) -> int:
+        """Storage needed to materialize all capture arrays, including lazy archive members."""
+        if isinstance(self._arrays, np.lib.npyio.NpzFile):
+            return sum(entry.file_size for entry in self._arrays.zip.infolist())
+        return gb.footprint(self._arrays).host
 
     def _get(self, name: str) -> np.ndarray | None:
         if name not in self._got:
@@ -277,19 +284,19 @@ def raster_filter(raster: Raster, first: np.ndarray, graph: str, ffmpeg: str) ->
     argv += ["-s", f"{raster.width}x{raster.height}", "-r", "30", "-i", "pipe:0"]
     argv += ["-vf", graph, "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"]
 
-    def feed(pipe):
-        with pipe:
-            for i in track(first, total=first.size, desc="raster", unit="frame"):
-                pipe.write(raster.frame(int(i)))
-
+    chunks = []
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            writing = pool.submit(feed, proc.stdin)
-            data = proc.stdout.read()
-            if proc.wait():
-                raise RuntimeError("raster scaling failed")
-            writing.result()
-    return np.frombuffer(data, dtype=np.uint8)
+        reading = threading.Thread(target=_drain, args=(proc.stdout, chunks), daemon=True)
+        reading.start()
+        try:
+            with proc.stdin:
+                for i in track(first, total=first.size, desc="raster", unit="frame"):
+                    proc.stdin.write(raster.frame(int(i)))
+        finally:
+            reading.join()
+        if proc.wait():
+            raise RuntimeError("raster scaling failed")
+    return np.frombuffer(b"".join(chunks), dtype=np.uint8)
 
 
 def _raster_segment(raster, spec, start, count, ffmpeg, done):
@@ -395,8 +402,25 @@ def decode(
             keep = found["times"] < float(edges[index + 1]) - 0.5 * float(base)
             return {k: v[keep] for k, v in found.items()}
 
-        with gb.ThreadPoolExecutor(len(edges), label=lambda _, args, kw: f"{path} segment {args[0]}") as pool:
-            parts = list(pool.map(one, range(len(edges))))
+        def workspace(index):
+            n = int(bounds[index + 1] - bounds[index])
+            sw, sh = spec.survival
+            cw, ch = spec.calibration
+            # Pipe buffers and trimmed feature arrays coexist during keyframe handoff.
+            planes = n * (sw * sh + 3 * cw * ch + 2 * 8)
+            strips = min(n, CHUNK) * spec.strip_px * width * 3
+            return 2 * planes + strips * (1 + 4)
+
+        stage = gb.Stage(one, executor="thread", workspace=workspace, precision="double")
+        parts = list(
+            gb.run(
+                range(len(edges)),
+                stage,
+                workers=len(edges),
+                ordered=True,
+                label=lambda i: f"{path} segment {i}",
+            )
+        )
     out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
     expected = pts * float(base)
     if out["times"].size != expected.size or not np.allclose(out["times"], expected, atol=0.5 * float(base)):
@@ -444,7 +468,7 @@ def _cached(path: str | Path, spec: Spec) -> Features | None:
         return None
     if meta.get("stat") != _stat(path) and meta.get("key") != content_key(path):
         return None
-    return Features(stored, meta["key"])
+    return Features(stored, meta["key"], cached=True)
 
 
 def features(
@@ -465,22 +489,23 @@ def features(
         LOG.info("%s: features from %s", path, cache_path(path))
         return found
     stat = _stat(path)
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    with gb.ThreadPoolExecutor(1, label=lambda *_: f"hash {path}") as pool:
         hashing = pool.submit(content_key, path)
         arrays = decode(path, spec, workers=workers, ffmpeg=ffmpeg)
         key = hashing.result()
-    if store:
-        _store(path, arrays, {"spec": spec.token(), "key": key, "stat": stat})
-    return Features(arrays, key)
+    cached = store and _store(path, arrays, {"spec": spec.token(), "key": key, "stat": stat})
+    return Features(arrays, key, cached=cached)
 
 
-def _store(path: str | Path, arrays: Mapping[str, np.ndarray], meta: dict) -> None:
+def _store(path: str | Path, arrays: Mapping[str, np.ndarray], meta: dict) -> bool:
     at = cache_path(path)
     partial = at.with_name(f"{at.name}.{os.getpid()}.{threading.get_ident()}.partial")
     try:
         with open(partial, "wb") as handle:
             np.savez(handle, meta=np.array(json.dumps(meta)), **arrays)
         os.replace(partial, at)
+        return True
     except OSError as err:
         partial.unlink(missing_ok=True)
         LOG.warning("%s: features not cached: %s", path, err)
+        return False

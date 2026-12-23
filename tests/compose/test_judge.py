@@ -38,6 +38,9 @@ class Proof:
     def lines(self):
         return ["proven"]
 
+    def schedule(self):
+        return []
+
     def to_json(self):
         return '{"ok": true}'
 
@@ -180,3 +183,60 @@ def test_planned_controls_are_causal_even_for_overlapping_and_out_of_order_write
         J.planned_controls(proof, 4)
     proof.loaded = {"ok": False}
     assert not J.planned_controls(proof, 4)
+
+
+class Aligned:
+    """Known frame ownership for parallel sidecar tests."""
+
+    source_offset = 0
+    ambiguity = None
+    per_frame = 1
+    picked = np.arange(257)
+
+    def __init__(self, take):
+        self.take = take
+
+    def record(self):
+        return {"take": self.take}
+
+
+def _configure_aligned(_verbosity):
+    def judge(take, *, clip, features, source, temporal, **_options):
+        assert temporal is None
+        assert features.key == take and source.key == clip
+        return types.SimpleNamespace(
+            found=Aligned(take), proof=Proof(), check=None, report=TakeReport(frames=257), lines=list
+        )
+
+    J.judge_take = judge
+
+
+def test_parallel_temporal_uses_each_take_and_keeps_order(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    takes = ["still.mkv", "changing.mkv"]
+    times = np.arange(257) / 30
+    small = np.zeros((len(times), 3, 1, 1), np.uint8)
+
+    def decode(path, *_args, **_kwargs):
+        planes = small.copy()
+        if path == takes[1]:
+            planes[1::2] = 255
+        return decoded.Features({"times": times, "small": planes}, path)
+
+    monkeypatch.setattr(J, "configure", _configure_aligned)
+    monkeypatch.setattr(decoded, "features", decode)
+    options = {
+        "config": CONFIG,
+        "source": "source",
+        "score": None,
+        "program": "test",
+        "predict": False,
+        "temporal": "auto",
+    }
+    results = J.judge_takes(takes, options, jobs=2)
+    assert [report["frame_line"]["take"] for report in results] == takes
+    for take, result, change in zip(takes, results, (0, 255)):
+        assert result["lock"] == "ok"
+        with np.load(f"{take}.temporal.npz") as stored:
+            assert str(stored["take_key"]) == take
+            np.testing.assert_array_equal(np.asarray(stored["changes"])[1:, 1:], change)
