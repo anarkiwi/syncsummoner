@@ -240,3 +240,17 @@ def test_parallel_temporal_uses_each_take_and_keeps_order(tmp_path, monkeypatch)
         with np.load(f"{take}.temporal.npz") as stored:
             assert str(stored["take_key"]) == take
             np.testing.assert_array_equal(np.asarray(stored["changes"])[1:, 1:], change)
+
+
+def test_structured_judge_uses_clip_frames_only(tmp_path, stubbed):
+    from syncsummoner.compose.stimulus import Stimulus
+
+    _, found = stubbed
+    clip = tmp_path / "source.ssr"
+    record = Stimulus(1, 32, 32, shot_frames=10, structured=2, phase=1).key()
+    (tmp_path / "source.ssr.stimulus.json").write_text(json.dumps(record), encoding="utf8")
+    found.picked = np.arange(0, 20, 2)
+    found.ambiguity = None
+    judged = J.judge_take(tmp_path / "test.mkv", clip=clip, config=CONFIG, program="Teletext")
+    assert judged.report.frames == 6 and len(judged.windows) == 1
+    assert judged.report.picture == 0
