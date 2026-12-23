@@ -76,6 +76,13 @@ def test_stoneburner_replay(tmp_path, monkeypatch):
     result = motionstudy.study(manifest, tmp_path / "study")
     assert "phases" in result["nominations"]
     assert result["arms"]["phases"]["losses"] == []
+    parallel = motionstudy.study(manifest, tmp_path / "concurrent", workers=3)
+    assert parallel == result
+    for arm in ("aligned", "phases"):
+        evidence = f"{arm}/evidence.json"
+        assert (tmp_path / "study" / evidence).read_bytes() == (
+            tmp_path / "concurrent" / evidence
+        ).read_bytes()
     found.complete = False
     with pytest.raises(ValueError, match="continuous"):
         motionstudy.study(manifest, tmp_path / "broken")
