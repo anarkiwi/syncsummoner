@@ -895,10 +895,14 @@ def test_a_take_that_does_not_lock_is_said_and_exits_2(monkeypatch, tmp_path):
     assert judged == {"lock": "LockError: 4/6 clip frames attributed"}
 
 
+def _configure_judge_stub(_verbosity):
+    _judge_stub(pytest.MonkeyPatch(), [])
+
+
 def test_several_takes_are_judged_in_parallel_processes(monkeypatch, tmp_path):
     seen = []
     _judge_stub(monkeypatch, seen)
-    monkeypatch.setattr("syncsummoner.compose.judge.START_METHOD", "fork")
+    monkeypatch.setattr("syncsummoner.compose.judge.configure", _configure_judge_stub)
     takes = [tmp_path / f"take-{n}.mkv" for n in ("a", "b", "c")]
     assert cli.main(["judge", *map(str, takes), "--source", "tc.mkv", "--jobs", "2", "--workers", "1"]) == 0
     assert all(

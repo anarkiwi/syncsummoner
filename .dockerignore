@@ -31,3 +31,5 @@ robotsofdeath/
 .pysayme/
 
 *.temporal.npz
+
+.gateburner/

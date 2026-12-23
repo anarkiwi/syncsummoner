@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from syncsummoner.progress import track
+import gateburner as gb
+
+from syncsummoner.parallel import ordered
 from . import content, hdl
 from .library import Library, Program
 from .model import PCF, PACKAGE
@@ -38,14 +39,8 @@ def command(args):
         raise ValueError("program history needs the SDK and a populated program library")
     if len({p.name for p in programs}) != len(programs):
         raise ValueError("duplicate program names in history request")
-    with ThreadPoolExecutor(max_workers=min(args.jobs, hdl.cpus())) as pool:
-        rows = list(
-            track(
-                pool.map(lambda p: inspect(p, library.sdk), programs),
-                desc="HDMI memory paths",
-                total=len(programs),
-                unit="program",
-            )
-        )
+    workers = min(args.jobs, hdl.cpus())
+    with gb.ThreadPoolExecutor(workers, label=lambda _, args, kw: args[0].name) as pool:
+        rows = ordered(lambda p: pool.submit(inspect, p, library.sdk), programs, workers, "HDMI memory paths")
     print(json.dumps({"config": "hd_hdmi", "programs": rows}, indent=2))
     return int(any(row["status"] == "unknown" for row in rows))

@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import enum
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
+import gateburner as gb
 import numpy as np
 
 from syncsummoner import aesthetics
@@ -45,7 +45,8 @@ from syncsummoner.probe.footage import (
     source_series,
     unit_frames,
 )
-from syncsummoner.progress import LOG, meter, track
+from syncsummoner.parallel import ordered
+from syncsummoner.progress import LOG, meter
 
 __all__ = [
     "CheckReport",
@@ -569,8 +570,9 @@ def check_takes(
             LOG.warning("%s: frame log holds %d of %d captures; not read", name, log.size, len(out.frames))
         return name, replace(out, flashing=mask, flash=risk, lost=lost)
 
-    with ThreadPoolExecutor(max_workers=max(1, len(takes))) as pool:
-        traces = dict(track(pool.map(read, list(takes)), desc="takes", total=len(takes), unit="take"))
+    workers = max(1, min(len(takes), gb.capacity()))
+    with gb.ThreadPoolExecutor(workers, label=lambda _, args, kw: args[0]) as pool:
+        traces = dict(ordered(lambda name: pool.submit(read, name), list(takes), workers, "takes"))
     verdicts = {name: judge(t, source_si, source_ti, edges, fps=fps) for name, t in traces.items()}
     mask = score.destroy_mask
     covered, spans = cover(cuts, verdicts, destroy=lambda t: bool(mask(np.array([t]))[0]))

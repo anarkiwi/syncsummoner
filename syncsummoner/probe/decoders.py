@@ -10,9 +10,10 @@ from __future__ import annotations
 import hashlib
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
 from itertools import cycle, islice
 from typing import Any, Callable, Iterable, Sequence
+
+import gateburner as gb
 
 from syncsummoner.progress import track
 
@@ -57,8 +58,9 @@ def rate(
         return count
 
     start = clock()
-    with ThreadPoolExecutor(max_workers=streams) as pool:
-        total = sum(track(pool.map(decode_one, readers), desc=f"{decode} x{streams}", total=len(readers)))
+    with gb.ThreadPoolExecutor(streams, label=lambda _, args, kw: args[0].video) as pool:
+        done = gb.completed(lambda reader: pool.submit(decode_one, reader), readers, streams)
+        total = sum(count for _, count in track(done, desc=f"{decode} x{streams}", total=len(readers)))
     return total / max(clock() - start, 1e-9)
 
 

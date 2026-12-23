@@ -10,16 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import multiprocessing
 import os
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
+import gateburner as gb
 import numpy as np
 
 from syncsummoner.progress import LOG, track
@@ -327,13 +326,15 @@ class ProgramModel:
             return
         start = time.monotonic()
         workers = min(hdl.cpus(), len(todo))
-        jobs = [self._job(k, self._budget() // workers) for k in todo]
-        context = multiprocessing.get_context("spawn")
-        with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-            found = pool.map(_analyse, *zip(*jobs), [True] * len(jobs))
-            list(track(found, total=len(jobs), desc="analyses", unit="set"))
+        budget = self._budget() // workers
+        with gb.ProcessPoolExecutor(workers, label=lambda _, args, kw: args[3].name) as pool:
+            done = gb.completed(
+                lambda key: pool.submit(_analyse, *self._job(key, budget), True), todo, workers
+            )
+            for _ in track(done, total=len(todo), desc="analyses", unit="set"):
+                pass
         self.timings["observe"] = self.timings.get("observe", 0.0) + time.monotonic() - start
-        self.timings["analyses"] = self.timings.get("analyses", 0) + len(jobs)
+        self.timings["analyses"] = self.timings.get("analyses", 0) + len(todo)
 
     def _budget(self) -> int:
         """Bytes the BDDs may use now: :attr:`memory`, or what the process may use."""

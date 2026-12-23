@@ -103,8 +103,12 @@ def test_an_unreadable_cache_is_said_and_replaced(tmp_path, caplog):
 def test_a_cache_that_cannot_be_written_is_said_and_skipped(tmp_path, monkeypatch, caplog):
     path = encode(tmp_path / "rec.mkv", 6)
 
-    def refuse(*_, **__):
-        raise OSError("read-only")
+    replace = D.os.replace
+
+    def refuse(src, dst):
+        if dst == D.cache_path(path):
+            raise OSError("read-only")
+        return replace(src, dst)
 
     monkeypatch.setattr(D.os, "replace", refuse)
     with caplog.at_level(logging.WARNING, logger="syncsummoner"):

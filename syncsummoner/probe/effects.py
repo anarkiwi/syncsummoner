@@ -15,11 +15,12 @@ import logging
 import multiprocessing
 import os
 import subprocess
-from concurrent.futures import Executor, ProcessPoolExecutor, as_completed
+from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Sequence
 
 import cv2
+import gateburner as gb
 import numpy as np
 from threadpoolctl import threadpool_limits
 
@@ -373,7 +374,7 @@ def measure(
     jobs: int = 1,
     ffmpeg: str = "ffmpeg",
     sheets: str | Path | None = None,
-    executor: Callable[..., Executor] = ProcessPoolExecutor,
+    executor: Callable[..., Executor] = gb.ProcessPoolExecutor,
     clip_cache: dict | None = None,
 ) -> dict[str, tuple[dict, list[dict]]]:
     """Every named program's stimulus record and setting effects, ``jobs`` programs at a time.
@@ -392,15 +393,18 @@ def measure(
             "initializer": _worker,
             "initargs": (verbosity,),
         }
-        if executor is ProcessPoolExecutor
+        if executor in (gb.ProcessPoolExecutor, ProcessPoolExecutor)
         else {}
     )
+    if executor is gb.ProcessPoolExecutor:
+        options["label"] = lambda _fn, args, _kwargs: f"effects {args[1]}"
     out: dict[str, tuple[dict, list[dict]]] = {}
-    with executor(max(1, jobs), **options) as pool:
-        futures = {}
-        for name in names:
+    workers = max(1, jobs)
+    with executor(workers, **options) as pool:
+
+        def submit(item):
+            name, stimulus = item
             meta = committed[name]
-            stimulus = stimulus_of(meta)
             key = (stimulus.get("sha256"), meta["width"], meta["height"], stimulus["strip_px"])
             frames = clip_cache.get(key) if clip_cache is not None else None
             if frames is None:
@@ -413,7 +417,7 @@ def measure(
                 )
                 if clip_cache is not None and key[0]:
                     clip_cache[key] = frames
-            job = pool.submit(
+            return pool.submit(
                 _one,
                 str(directory),
                 name,
@@ -422,11 +426,12 @@ def measure(
                 str(sheets) if sheets else None,
                 frames.index if isinstance(frames, _RasterClip) else None,
             )
-            futures[job] = (name, stimulus)
-        for future in track(as_completed(futures), desc="effects", total=len(futures), unit="program"):
-            name, stimulus = futures[future]
-            out[name] = (stimulus, future.result())
-            LOG.info("%s: %s", name, json.dumps(summarise(out[name][1])))
+
+        items = ((name, stimulus_of(committed[name])) for name in names)
+        results = gb.completed(submit, items, workers)
+        for (name, stimulus), settings in track(results, desc="effects", total=len(names), unit="program"):
+            out[name] = (stimulus, settings)
+            LOG.info("%s: %s", name, json.dumps(summarise(settings)))
     return out
 
 

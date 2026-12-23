@@ -7,13 +7,11 @@ one attribution is handed to the evidence, the picture check and the take check 
 from __future__ import annotations
 
 import json
-import multiprocessing
-import os
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Mapping
 
+import gateburner as gb
 import numpy as np
 
 from syncsummoner.aesthetics.temporal import multiscale_changes
@@ -29,10 +27,8 @@ from syncsummoner.device.v4l2rec import FLAG_ERROR
 from syncsummoner.naming import evidence_path, meta_path, read_record
 from syncsummoner.probe import decoded
 from syncsummoner.probe.store import atomic_write
+from syncsummoner.parallel import ordered
 from syncsummoner.progress import LOG, configure
-
-#: How judging processes start: fresh interpreters, inheriting none of the decoders' threads.
-START_METHOD = "spawn"
 
 __all__ = ["Judged", "check_path", "judge_take", "judge_takes", "one_program", "recorded"]
 
@@ -318,7 +314,7 @@ def judge_takes(
     The clip is decoded first, once, so no two jobs decode it side by side.
     """
     jobs = max(1, min(jobs, len(takes)))
-    workers = workers or max(1, len(os.sched_getaffinity(0)) // jobs)
+    workers = workers or max(1, gb.capacity() // jobs)
     config = options["config"]
     ffmpeg = getattr(config, "ffmpeg", "ffmpeg")
     source = decoded.features(options["source"], decoded.Spec.of(config), workers=workers, ffmpeg=ffmpeg)
@@ -327,6 +323,7 @@ def judge_takes(
         asked["source_features"] = source
         return [recorded(take, asked) for take in takes]
     del source
-    context = multiprocessing.get_context(START_METHOD)
-    with ProcessPoolExecutor(jobs, mp_context=context, initializer=configure, initargs=(verbosity,)) as pool:
-        return list(pool.map(recorded, takes, [asked] * len(takes)))
+    with gb.ProcessPoolExecutor(
+        jobs, initializer=configure, initargs=(verbosity,), label=lambda _, args, kw: args[0]
+    ) as pool:
+        return ordered(lambda take: pool.submit(recorded, take, asked), takes, jobs, "judge")

@@ -4,7 +4,7 @@
 
 import json
 import os
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -212,12 +212,16 @@ def test_replay_keys_what_measured_and_notes_what_did_not(loop):
     assert sorted(out) == ["a"] and "gone: no committed archive" in notes
 
 
-def test_worker_processes_return_what_threads_do(loop):
+def test_worker_processes_return_what_threads_do(loop, tmp_path, monkeypatch):
     """The pool sends the archive and the analyzer, a module by its name, to each worker."""
 
     archive = Archive({name: sweep() for name in ("a", "b", "c")})
     threaded = R.replay(archive, analyzer=aesthetics, loop=loop, jobs=2, executor=ThreadPoolExecutor)
-    pooled = R.replay(archive, analyzer=aesthetics, loop=loop, jobs=2, executor=ProcessPoolExecutor)
+    monkeypatch.chdir(tmp_path)
+    pooled = R.replay(archive, analyzer=aesthetics, loop=loop, jobs=2)
+    (profile,) = tmp_path.glob(".gateburner/*/status.json")
+    status = json.loads(profile.read_text(encoding="utf-8"))
+    assert status["completed"] == len(threaded) and not status["failed"]
     assert sorted(pooled) == ["a", "b", "c"]
     for name, result in pooled.items():
         assert [r.metrics for r in result.records] == [r.metrics for r in threaded[name].records]
