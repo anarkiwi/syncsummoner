@@ -25,6 +25,7 @@ python -m syncsummoner.aesthetics score clip.mp4
 
 ```sh
 syncsummoner device list | ping | programs
+syncsummoner device programs --active   # current folder only, avoids switching authors on firmware 1.0.4
 syncsummoner device doctor [--format 1080p30] [--loop] [--fix]   # rig diagnostics, JSON report
 syncsummoner manifest /media/card/programs [--write]   # rebuild manifest.json from the .vmprog files
 syncsummoner lockcheck source.mkv [--program NAME]   # check the locked frame clock end to end, exit 1 unless exact

@@ -24,6 +24,19 @@ from syncsummoner.probe import runner as runner_mod
 from syncsummoner.probe import store as store_mod
 
 
+@pytest.mark.parametrize("active", [False, True])
+def test_device_programs_lists_only_the_requested_scope(monkeypatch, capsys, active):
+    device = SimpleNamespace(close=lambda: None)
+    if active:
+        device.active_programs = lambda: ["Isotherm"]
+    else:
+        device.programs = lambda: ["Isotherm", "guest/Other"]
+    port = transport_mod.Transport(device)
+    monkeypatch.setattr(transport_mod.Transport, "open", lambda **kwargs: port)
+    assert cli.main(["device", "programs"] + (["--active"] if active else [])) == 0
+    assert json.loads(capsys.readouterr().out) == (["Isotherm"] if active else ["Isotherm", "guest/Other"])
+
+
 class Port:
     """Transport stub carrying one program and no manifest."""
 

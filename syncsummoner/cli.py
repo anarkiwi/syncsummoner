@@ -83,7 +83,7 @@ def _device_cmd(args: argparse.Namespace) -> int:
             status = dev.video_status()
             print(json.dumps({"firmware": dev.firmware(), "video": status.raw}, indent=2))
         else:
-            print(json.dumps(dev.programs(), indent=2))
+            print(json.dumps(dev.active_programs() if args.active else dev.programs(), indent=2))
     finally:
         dev.close()
     return 0
@@ -719,8 +719,15 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
 
     device = sub.add_parser("device", help="discovery, status and rig diagnostics")
     device_sub = device.add_subparsers(dest="device_cmd", required=True)
-    for name in ("list", "ping", "programs"):
+    for name in ("list", "ping"):
         device_sub.add_parser(name).set_defaults(func=_device_cmd)
+    programs = device_sub.add_parser("programs")
+    programs.add_argument(
+        "--active",
+        action="store_true",
+        help="list unqualified names in the current folder without switching authors",
+    )
+    programs.set_defaults(func=_device_cmd)
     doctor = device_sub.add_parser("doctor", help="check the source host, capture card and device")
     doctor.add_argument("--baseline", help="compare with a previous doctor JSON report")
     doctor.add_argument("--takes", nargs="+", help="diagnose takes offline")

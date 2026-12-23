@@ -45,7 +45,7 @@ print('\n'.join(p['dependencies'] + p['optional-dependencies']['audio']))" > /tm
     && python3 -m venv /venv \
     && /venv/bin/pip install --no-cache-dir cython setuptools wheel \
     && DD_FETCH=1 DD_CUDD=1 /venv/bin/pip install --no-cache-dir --no-binary dd --no-build-isolation "dd==${DD}" \
-    && /venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt "pyvmancer[all]>=0.6.5"
+    && /venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt "pyvmancer[all]>=0.8.0"
 
 # Optional kernels for judge --temporal cuda.
 ARG TEMPORAL_CUDA=0
