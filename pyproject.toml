@@ -52,7 +52,7 @@ syncsummoner = "syncsummoner.cli:main"
 
 [dependency-groups]
 dev = [
-    "pystoneburner>=0.1.0,<0.2",
+    "pystoneburner==0.5.0",
     "black>=24",
     "pylint>=3.2",
     "pytest>=8",

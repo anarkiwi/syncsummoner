@@ -218,7 +218,9 @@ arrays. Each case still evaluates all three classifiers for paired evidence.
 
 The command prints the study ID and development decisions. Each recording
 is one unit with three protected cases covering the labelled take, a held
-frame and a uniform field. The baseline samples every fourth capture
+frame and a uniform field. The study freezes these controls and source file
+digests before replay. Missing controls invalidate the comparison even when
+both arms omit them. The baseline samples every fourth capture
 through the tail. The aligned arm checks all selected frames together.
 The phases arm checks each motion interval. Stoneburner records gains and
 losses separately and blocks nomination on any case regression.

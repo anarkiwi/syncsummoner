@@ -1,17 +1,14 @@
 """Run a paired Stoneburner development study on labelled structured captures."""
 
 import argparse
-from contextlib import closing, nullcontext
+from contextlib import nullcontext
 from functools import partial
-import hashlib
 import json
 from pathlib import Path
 
 import gateburner as gb
 import numpy as np
-from stoneburner import protected_bundle, protected_coordinates
-from stoneburner.contract import decode, encode
-from stoneburner.ledger import Ledger
+from stoneburner import Ledger, decode, protected_batch, protected_coordinates, provenance
 
 from syncsummoner.compose import motion
 from syncsummoner.device import recorder
@@ -106,29 +103,21 @@ def study(manifest: Path, output: Path, *, workers: int = 1):
         "coordinates": protected_coordinates(metrics),
         "gates": [],
         "cases": cases,
-        "sources": {
-            p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in (Path(__file__), Path(motion.__file__), Path(recorder.__file__))
-        },
+        "protected_cases": {unit: {"correct": ["take", "held", "uniform"]} for unit in cases},
+        "sources": provenance((__file__, motion.__file__, recorder.__file__)),
     }
-    output.mkdir(parents=True, exist_ok=False)
-    path = output / "plan.json"
-    path.write_bytes(encode(plan))
-    ledger = Ledger(output / "study.sqlite")
-    with closing(ledger.db):
-        key = ledger.register(path, "stride")
+
+    def collect():
         with gb.ThreadPoolExecutor(min(workers, 3)) if workers > 1 else nullcontext() as pool:
             dispatch = pool.map if pool else map
-            results = {
+            return {
                 name: replay(manifest.parent, cases[name], dispatch)
                 for name in track(plan["units"], desc="motion")
             }
-        before = {name: result["stride"] for name, result in results.items()}
-        for arm in ("aligned", "phases"):
-            after = {name: result[arm] for name, result in results.items()}
-            protected_bundle(output / arm, plan, "stride", arm, before, after, [], case_witnesses=True)
-            ledger.ingest(output / arm)
-        return ledger.show(key)
+
+    output.mkdir(parents=True, exist_ok=False)
+    with Ledger(output / "study.sqlite") as ledger:
+        return protected_batch(ledger, output, plan, "stride", collect)
 
 
 def main():
