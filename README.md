@@ -77,9 +77,11 @@ through `docker run`.
 ## Offline workers
 
 Gateburner schedules archive refits, effect measurements, program analyses,
-gating, take checks, judging and parallel decoding. Each pool prints a
+gating, take checks, judging, temporal analysis and parallel decoding.
+Use `judge --temporal auto` for CUDA when available with the `gpu` extra,
+or select `cpu` or `cuda` explicitly. Each pipeline and worker pool prints a
 `gateburner status DIRECTORY` command to stderr, including with `-q`.
-Run it to inspect active tasks, worker memory and failures. Profiles live
+Use `gateburner explain DIRECTORY` for stage rates, memory and failures. Profiles live
 under `.gateburner/` in the working directory and can be removed after the
 run. In Docker, use a writable working directory and `/venv/bin/gateburner`.
 

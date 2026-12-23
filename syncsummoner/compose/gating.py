@@ -12,7 +12,8 @@ from typing import Any, Callable, Mapping, Sequence
 import gateburner as gb
 import numpy as np
 
-from syncsummoner.progress import LOG, track
+from syncsummoner.parallel import analysis
+from syncsummoner.progress import LOG
 from syncsummoner.program.gates import apply_moves
 from syncsummoner.program.hdl import cpus
 from syncsummoner.compose.vocabulary import Automation
@@ -113,10 +114,14 @@ class ModelGate:
         todo = [job for key, job in jobs.items() if key not in self._seen]
         if todo:
             workers = min(cpus(), len(todo))
-            with gb.ThreadPoolExecutor(workers, label=lambda _, args, kw: f"parameter {args[1]}") as pool:
-                done = gb.completed(lambda job: pool.submit(self.live, *job), todo, workers)
-                for _ in track(done, total=len(todo), desc="gating", unit="state"):
-                    pass
+
+            @gb.stage(executor="thread", precision="double")
+            def check(job, ctx):
+                with analysis(ctx):
+                    self.live(*job)
+
+            for _ in gb.run(todo, check, workers=workers, label=lambda job: f"parameter {job[1]}"):
+                pass
 
     def __call__(self, auto: Automation) -> Automation:
         start = self.start()

@@ -38,7 +38,7 @@ def test_bad_inputs():
         frame_change(x, 0)
 
 
-@pytest.mark.parametrize("backend", ["cpu", "cuda"])
+@pytest.mark.parametrize("backend", ["cpu", "auto", "cuda"])
 @pytest.mark.parametrize("batch", [1, 5, 32])
 def test_multiscale_respects_entire_interval_and_reset_side(backend, batch):
     if backend == "cuda":
@@ -99,3 +99,30 @@ def test_explicit_cuda_request_needs_the_extra(monkeypatch):
     x = np.zeros((2, 1, 2, 2), np.uint8)
     with pytest.raises(RuntimeError, match="gpu extra"):
         multiscale_changes(x, x, backend="cuda")
+
+
+def test_partition_splitting_matches_fixed_batches():
+    import gateburner as gb
+
+    x, y = np.random.default_rng(42).integers(256, size=(2, 19, 2, 7, 10), dtype=np.uint8)
+    direct = multiscale_changes(x, y, batch=4)
+    split = multiscale_changes(x, y, backend="auto", budget=gb.Cost(host=4096))
+    np.testing.assert_array_equal(split, direct)
+    with pytest.raises(MemoryError):
+        multiscale_changes(x, y, budget=gb.Cost(host=1))
+
+
+def test_sparse_endpoint_gather_fits_reserved_input_space():
+    import gateburner as gb
+    from syncsummoner.aesthetics.temporal import _gather, _gpu_workspace
+
+    x, y = np.random.default_rng(18).integers(256, size=(2, 40, 3, 4, 8), dtype=np.uint8)
+    spans = (1, 9, 30)
+    part = gb.Part((x, y, spans), (30, 32), (30, 32))
+    rows, cols, pairs, src, dst = _gather(part)
+    expected = np.column_stack((rows, rows - np.asarray(spans)[cols]))
+    assert len(src) == len(np.unique(expected))
+    np.testing.assert_array_equal(src[pairs], x[expected])
+    np.testing.assert_array_equal(dst[pairs], y[expected])
+    workspace = _gpu_workspace(part)
+    assert workspace.gpu >= src.nbytes + dst.nbytes + pairs.nbytes + len(rows) * 3 * x.shape[1] * 8

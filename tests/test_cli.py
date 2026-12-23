@@ -833,10 +833,19 @@ def _judge_stub(monkeypatch, seen):
     from syncsummoner.device.recorder import TakeReport
     from syncsummoner.probe import decoded
 
-    monkeypatch.setattr(decoded, "features", lambda path, spec, **kw: seen.append(("clip", str(path), kw)))
+    def decode(path, spec, **kw):
+        del spec
+        seen.append(("clip", str(path), kw))
+        return decoded.Features({"codes": np.arange(6)}, str(path))
 
-    def judge_take(take, *, clip, config, program, score, predict, workers, temporal, source=None):
-        assert temporal is None and source is None
+    monkeypatch.setattr(decoded, "features", decode)
+
+    def judge_take(
+        take, *, clip, config, program, score, predict, workers, temporal, source=None, features=None
+    ):
+        assert temporal is None and source.key == str(clip)
+        if features is not None:
+            assert features.key == str(take)
         seen.append(
             ("judge", Path(take).name, clip, config.strip_px, program, score is not None, predict, workers)
         )

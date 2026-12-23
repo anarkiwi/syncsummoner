@@ -21,6 +21,7 @@ from typing import Iterable, Mapping, Sequence
 import gateburner as gb
 import numpy as np
 
+from syncsummoner.parallel import CURRENT
 from syncsummoner.progress import LOG, track
 
 from . import hdl, observe, sat
@@ -326,12 +327,22 @@ class ProgramModel:
             return
         start = time.monotonic()
         workers = min(hdl.cpus(), len(todo))
+        if CURRENT.get() is not None:
+            workers = 1
         budget = self._budget() // workers
-        with gb.ProcessPoolExecutor(workers, label=lambda _, args, kw: args[3].name) as pool:
-            done = gb.completed(
-                lambda key: pool.submit(_analyse, *self._job(key, budget), True), todo, workers
-            )
-            for _ in track(done, total=len(todo), desc="analyses", unit="set"):
+        jobs = (self._job(key, budget) for key in todo)
+        if CURRENT.get() is not None:
+            for job in jobs:
+                _build_analysis(job)
+        else:
+            for _ in gb.run(
+                jobs,
+                _build_analysis,
+                workers=workers,
+                window=workers,
+                total=len(todo),
+                label=lambda job: job[3].name,
+            ):
                 pass
         self.timings["observe"] = self.timings.get("observe", 0.0) + time.monotonic() - start
         self.timings["analyses"] = self.timings.get("analyses", 0) + len(todo)
@@ -742,6 +753,11 @@ def outgrown(spent: Path) -> int:
         return int(json.loads(spent.read_text(encoding="utf-8"))["budget"])
     except (OSError, ValueError, TypeError, KeyError):
         return -1
+
+
+@gb.stage(precision="double")
+def _build_analysis(job):
+    _analyse(*job, whole=True)
 
 
 def _analyse(

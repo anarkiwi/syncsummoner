@@ -27,7 +27,7 @@ from syncsummoner.device.v4l2rec import FLAG_ERROR
 from syncsummoner.naming import evidence_path, meta_path, read_record
 from syncsummoner.probe import decoded
 from syncsummoner.probe.store import atomic_write
-from syncsummoner.parallel import ordered
+from syncsummoner.parallel import analysis
 from syncsummoner.progress import LOG, configure
 
 __all__ = ["Judged", "check_path", "judge_take", "judge_takes", "one_program", "recorded"]
@@ -253,6 +253,20 @@ def judge_take(
 
 
 def recorded(take: str | Path, options: dict) -> dict:
+    """Judge a recording and commit its outcome beside the take."""
+    result, _ = _record(take, options)
+    return _publish(take, result)
+
+
+def _publish(take, result):
+    meta_file = meta_path(take)
+    meta = read_record(meta_file)
+    meta["judged"] = result
+    meta_file.write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
+    return result
+
+
+def _record(take: str | Path, options: dict, *, defer=False):
     """Judge one take as ``options`` ask, its outcome kept under ``judged`` in ``<take>.meta.json``.
 
     ``options`` holds the render ``config``, ``source``, ``program``, ``score``, ``predict``, ``workers``
@@ -265,8 +279,7 @@ def recorded(take: str | Path, options: dict) -> dict:
 
     config = options["config"]
     score = Score.load(Path(options["score"])) if options["score"] else None
-    meta_file = meta_path(take)
-    meta = read_record(meta_file)
+    temporal = None
     try:
         with threadpool_limits(options["threads"]):
             judged = judge_take(
@@ -277,22 +290,23 @@ def recorded(take: str | Path, options: dict) -> dict:
                 program=options["program"],
                 score=score,
                 predict=options["predict"],
-                temporal=options.get("temporal"),
+                temporal=None if defer else options.get("temporal"),
                 workers=options["workers"],
+                features=options.get("take_features"),
             )
     except LockError as err:
         LOG.error("%s: %s", take, err)
-        meta["judged"] = {"lock": f"{type(err).__name__}: {err}"}
+        result = {"lock": f"{type(err).__name__}: {err}"}
     except EvidenceError as err:
         LOG.error("%s: %s", take, err)
-        meta["judged"] = {"lock": "ok", "evidence": f"{type(err).__name__}: {err}"}
+        result = {"lock": "ok", "evidence": f"{type(err).__name__}: {err}"}
     else:
         Path(f"{take}.schedule.json").write_text(
             json.dumps(judged.proof.schedule(), indent=1), encoding="utf-8"
         )
         for line in judged.lines():
             LOG.info("%s", line)
-        meta["judged"] = {
+        result = {
             "lock": "ok",
             "per_frame": int(judged.found.per_frame),
             "frame_line": judged.found.record(),
@@ -302,8 +316,9 @@ def recorded(take: str | Path, options: dict) -> dict:
             "usable": bool(judged.report.usable),
             **({} if judged.check is None else {"check_failed": [str(s) for s in judged.check.failed]}),
         }
-    meta_file.write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
-    return meta["judged"]
+        if defer and options.get("temporal"):
+            temporal = judged.found, judged.proof
+    return result, temporal
 
 
 def judge_takes(
@@ -322,8 +337,49 @@ def judge_takes(
     if jobs == 1:
         asked["source_features"] = source
         return [recorded(take, asked) for take in takes]
-    del source
-    with gb.ProcessPoolExecutor(
-        jobs, initializer=configure, initargs=(verbosity,), label=lambda _, args, kw: args[0]
-    ) as pool:
-        return ordered(lambda take: pool.submit(recorded, take, asked), takes, jobs, "judge")
+    if not source.cached:
+        asked["source_features"] = source
+
+    def inputs():
+        for take in takes:
+            found = decoded.features(take, decoded.Spec.of(config), workers=workers, ffmpeg=ffmpeg)
+            yield take, found
+
+    def request(item):
+        take, found = item
+        if not found.cached:
+            return take, {**asked, "take_features": found}
+        return take, asked
+
+    results = gb.run(
+        inputs(),
+        gb.Stage(
+            request,
+            executor="thread",
+            precision="double",
+            workspace=lambda item: source.nbytes + item[1].nbytes,
+        ),
+        _assess,
+        workers=jobs,
+        window=jobs,
+        total=len(takes),
+        streaming=True,
+        ordered=True,
+        initializer=configure,
+        initargs=(verbosity,),
+        label=lambda item: item[0],
+        result_key=lambda item: item,
+    )
+    reports = []
+    for (take, features), (report, pending) in results:
+        if pending is not None:
+            found, proof = pending
+            _save_temporal(take, found, features, source, options["temporal"], proof, options["source"])
+        reports.append(_publish(take, report))
+    return reports
+
+
+@gb.stage(shared=True, precision="double")
+def _assess(item, ctx):
+    with analysis(ctx):
+        return _record(*item, defer=True)

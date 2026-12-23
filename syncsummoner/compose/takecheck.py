@@ -45,7 +45,7 @@ from syncsummoner.probe.footage import (
     source_series,
     unit_frames,
 )
-from syncsummoner.parallel import ordered
+from syncsummoner.parallel import CURRENT
 from syncsummoner.progress import LOG, meter
 
 __all__ = [
@@ -548,8 +548,13 @@ def check_takes(
 
     spec = decoded.Spec(strip_px=strip_px, bits=bits)
 
-    def read(name: str) -> tuple[str, Trace]:
-        found = decodes[name] if name in decodes else decoded.features(takes[name], spec, ffmpeg=ffmpeg)
+    def inputs():
+        for name, path in takes.items():
+            yield name, decodes[name] if name in decodes else decoded.features(path, spec, ffmpeg=ffmpeg)
+
+    @gb.stage(executor="thread", precision="double")
+    def read(item) -> tuple[str, Trace]:
+        name, found = item
         out = trace(
             recording_of(found),
             source_si,
@@ -571,8 +576,20 @@ def check_takes(
         return name, replace(out, flashing=mask, flash=risk, lost=lost)
 
     workers = max(1, min(len(takes), gb.capacity()))
-    with gb.ThreadPoolExecutor(workers, label=lambda _, args, kw: args[0]) as pool:
-        traces = dict(ordered(lambda name: pool.submit(read, name), list(takes), workers, "takes"))
+    if CURRENT.get() is not None or len(takes) <= 1:
+        traces = dict(map(read, inputs()))
+    else:
+        traces = dict(
+            gb.run(
+                inputs(),
+                read,
+                workers=workers,
+                streaming=True,
+                ordered=True,
+                total=len(takes),
+                label=lambda item: item[0],
+            )
+        )
     verdicts = {name: judge(t, source_si, source_ti, edges, fps=fps) for name, t in traces.items()}
     mask = score.destroy_mask
     covered, spans = cover(cuts, verdicts, destroy=lambda t: bool(mask(np.array([t]))[0]))

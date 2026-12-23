@@ -9,10 +9,9 @@ are also scored on what they kept of the clip frames their captures show.
 from __future__ import annotations
 
 import importlib
-import multiprocessing
 import os
 from contextlib import closing, contextmanager
-from concurrent.futures import Executor, ProcessPoolExecutor
+from concurrent.futures import Executor
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
@@ -25,6 +24,7 @@ from scipy.stats import norm
 from threadpoolctl import threadpool_limits
 
 from syncsummoner import aesthetics
+from syncsummoner.probe import pipeline
 from syncsummoner.device.declared import UndeclaredProgramError
 from syncsummoner.device.profile import MeasurementRecord, ProgramProfile, Source
 from syncsummoner.device.recorder import INSPECT_SIZE
@@ -448,6 +448,24 @@ def _single_threaded() -> None:
     threadpool_limits(1)
 
 
+def _refit(item: pipeline.Program) -> Replayed:
+    """Decode and fit a program in one worker."""
+    archive, analyzer, reference, series, kwargs = item.args
+    return replay_program(archive, item.name, analyzer=analyzer, loop=reference, series=series, **kwargs)
+
+
+def _workspace(meta: dict, reference: Any) -> int:
+    """Reserve the reference texture and retained luma or native RGB captures."""
+    size = gb.footprint(getattr(reference, "texture", None)).host
+    if not meta:
+        return size
+    frames = int(meta["frames"])
+    if is_footage(meta):
+        return size + frames * INSPECT_SIZE[0] * INSPECT_SIZE[1]
+    count = min(frames, B.DWELL_SAMPLES * B.FRAME_SAMPLES)
+    return size + count * int(meta["width"]) * int(meta["height"]) * 3
+
+
 def replay(
     archive: Any,
     *,
@@ -456,7 +474,7 @@ def replay(
     log: Callable[[str], None] | None = None,
     jobs: int | None = None,
     loop: Any = None,
-    executor: Callable[..., Executor] = gb.ProcessPoolExecutor,
+    executor: Callable[..., Executor] | None = None,
     **kwargs: Any,
 ) -> dict[str, Replayed]:
     """Every named program's refit, keyed by name; all committed ones by default.
@@ -482,31 +500,18 @@ def replay(
         if clip not in played:
             played[clip] = clip_series(archive, committed[name])
     workers = max(1, min(int(jobs or gb.capacity()), len(names) or 1))
-    # A forked child inherits OpenCV's thread pool mid-state and can hang in it; a fresh one, started
-    # under SINGLE_THREADED, also loads its BLAS without a pool per core.
-    options = (
-        {"initializer": _single_threaded, "mp_context": multiprocessing.get_context("forkserver")}
-        if executor in (gb.ProcessPoolExecutor, ProcessPoolExecutor)
-        else {}
-    )
-    if executor is gb.ProcessPoolExecutor:
-        options["label"] = lambda _fn, args, _kwargs: f"replay {args[1]}"
     shipped = analyzer.__name__ if isinstance(analyzer, ModuleType) else analyzer
+    inputs = (
+        pipeline.Program(
+            name,
+            (archive, shipped, reference, played.get(clips.get(name)), kwargs),
+            _workspace(committed.get(name, {}), reference),
+        )
+        for name in names
+    )
     out = {}
-    with _environment(SINGLE_THREADED), executor(max_workers=workers, **options) as pool:
-
-        def submit(name):
-            return pool.submit(
-                replay_program,
-                archive,
-                name,
-                analyzer=shipped,
-                loop=reference,
-                series=played.get(clips.get(name)),
-                **kwargs,
-            )
-
-        results = gb.completed(submit, names, workers)
+    with _environment(SINGLE_THREADED):
+        results = pipeline.programs(_refit, inputs, workers, len(names), executor, _single_threaded)
         progress = track(results, desc="refit", total=len(names), unit="program")
         for done, (name, result) in enumerate(progress, 1):
             for message in result.notes:

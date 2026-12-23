@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import os
 import signal
 import subprocess
@@ -11,6 +12,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+
+import gateburner as gb
 
 from syncsummoner.campaign.config import Abort, Config, now
 from syncsummoner.probe.environment import REGISTRY_ENV
@@ -219,18 +222,14 @@ class Pool:
         self.changed = threading.Condition()
         self._seq = 0
         self._closed = False
-        self.threads = [
-            threading.Thread(target=self._work, args=(slot,), daemon=True) for slot in range(max(jobs, 1))
-        ]
-        for thread in self.threads:
-            thread.start()
+        self.executor = gb.ThreadPoolExecutor(max(1, jobs), label=lambda _, args, kw: f"slot {args[0]}")
+        self.slots = [self.executor.submit(self._work, slot) for slot in range(max(1, jobs))]
 
     def submit(self, priority: int, task: Callable[[], None]) -> None:
         """Queue ``task``."""
         with self.changed:
             self._seq += 1
-            self.tasks.append((priority, self._seq, task))
-            self.tasks.sort(key=lambda t: t[:2])
+            heapq.heappush(self.tasks, (priority, self._seq, task))
             self.changed.notify_all()
 
     def busy(self) -> bool:
@@ -245,8 +244,9 @@ class Pool:
                 self.tasks.clear()
             self._closed = True
             self.changed.notify_all()
-        for thread in self.threads:
-            thread.join()
+        self.executor.shutdown()
+        for slot in self.slots:
+            slot.result()
 
     def _work(self, slot: int) -> None:
         SLOT.index = slot
@@ -260,11 +260,13 @@ class Pool:
                     self.changed.wait(30)
                 if not self.tasks:
                     continue
-                task = self.tasks.pop(0)[2]
+                priority, sequence, task = heapq.heappop(self.tasks)
                 self.running += 1
             try:
+                gb.progress(f"task {sequence} priority {priority}")
                 task()
             finally:
+                gb.progress("idle")
                 with self.changed:
                     self.running -= 1
                     self.changed.notify_all()

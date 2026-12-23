@@ -1,7 +1,6 @@
-"""Takes that store every capture, rewritten to store each run of byte-identical captures once.
+"""Store byte-identical runs of captures once.
 
-The rewrite goes beside the take and is checked capture for capture, by bytes and by decoded frame,
-before it replaces the take and every hard-linked name of it; any mismatch keeps the original.
+Publication to every hard-linked name requires identical packet bytes, timestamps and decoded frames.
 """
 
 from __future__ import annotations
@@ -10,12 +9,12 @@ import json
 import os
 import stat
 import subprocess
-import threading
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from typing import Iterable, Iterator, Sequence
 
+import gateburner as gb
 import numpy as np
 
 from syncsummoner.device.stored import Stored, digest_of
@@ -167,21 +166,7 @@ def framemd5s(source: Sequence[str], *, ffmpeg: str = "ffmpeg") -> list[str]:
     return [line.rsplit(",", 1)[-1].strip() for line in out.splitlines() if not line.startswith("#")]
 
 
-def verify(take: Path, new: Path, found: Packets, *, ffmpeg: str = "ffmpeg") -> None:
-    """Refuse ``new`` unless every capture of ``take`` comes back from it byte for byte, decoding the same."""
-    decoded: dict[str, list[str]] = {}
-    jobs = {"old": ["-i", str(take)], "new": ["-i", str(new)]}
-
-    def decode(name: str) -> None:
-        try:
-            decoded[name] = framemd5s(jobs[name], ffmpeg=ffmpeg)
-        except subprocess.CalledProcessError:
-            decoded[name] = []
-
-    threads = [threading.Thread(target=decode, args=(name,), daemon=True) for name in jobs]
-    for thread in threads:
-        thread.start()
-    stored = Stored.of(new)
+def _compare_packets(take, stored, found, ffmpeg):
     count = 0
     pairs = zip(originals(take, found.sizes, ffmpeg=ffmpeg), stored.frames(ffmpeg=ffmpeg))
     for count, (data, (pts, again)) in enumerate(track(pairs, desc="verifying", total=found.sizes.size), 1):
@@ -189,8 +174,25 @@ def verify(take: Path, new: Path, found: Packets, *, ffmpeg: str = "ffmpeg") -> 
             raise Refused(f"capture {count - 1} does not come back from the rewrite as it was")
     if count != found.sizes.size:
         raise Refused(f"the rewrite gives back {count} of {found.sizes.size} captures")
-    for thread in threads:
-        thread.join()
+
+
+def verify(take: Path, new: Path, found: Packets, *, ffmpeg: str = "ffmpeg") -> None:
+    """Refuse ``new`` unless every capture of ``take`` comes back from it byte for byte, decoding the same."""
+    stored = Stored.of(new)
+
+    @gb.stage(executor="thread")
+    def compare(name):
+        if name == "packets":
+            _compare_packets(take, stored, found, ffmpeg)
+            return None
+        path = take if name == "old" else new
+        try:
+            return framemd5s(["-i", str(path)], ffmpeg=ffmpeg)
+        except subprocess.CalledProcessError:
+            return []
+
+    jobs = ("packets", "old", "new")
+    decoded = dict(gb.run(jobs, compare, workers=len(jobs), label=str, result_key=str))
     index = stored.index[: found.sizes.size]
     if len(decoded.get("old", ())) != found.sizes.size or len(decoded.get("new", ())) != index[-1] + 1:
         raise Refused("the take or its rewrite decodes to other than one frame per packet")

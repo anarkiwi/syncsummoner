@@ -57,7 +57,13 @@ only if its bytes changed. A cache that cannot be written is skipped with a warn
 
 `--jobs N` judges N takes at once, each in its own process, the cores shared
 between their decoders (`--workers` overrides) and BLAS held to two threads per
-process. The clip is decoded first, once, so no two jobs decode it side by side.
+process. Gateburner streams decoded takes into the assessment stage after
+decoding the source once. Workers reopen cached features and receive uncached
+arrays through shared memory. Each take keeps its position in the command line.
+The coordinator pairs the resulting attribution and evidence with the same
+decoded features for temporal analysis before committing the judgement.
+Use `gateburner explain DIRECTORY` on the run directory containing `job.json`
+to see admission limits, measured peaks, queue times and throughput.
 Judging next to a capture takes cores from it; run the judge under `nice` there.
 
 ## Certifying against an archive
@@ -96,9 +102,19 @@ depends on state a load does not reset cannot repeat in any session, and fails t
 ## Temporal measurements
 
 ```sh
+syncsummoner judge take.mkv --source timecoded.mkv --temporal auto
 syncsummoner judge take.mkv --source timecoded.mkv --temporal cpu
 syncsummoner judge take.mkv --source timecoded.mkv --temporal cuda
 ```
+
+With `auto`, Gateburner selects CUDA when CuPy can use a device and CPU
+otherwise. Explicit `cuda` requires a working device. The CPU stage processes
+independent frame ranges. The CUDA pipeline gathers distinct input frames on
+the host, then uploads them once per partition for all six lags. Gateburner
+splits partitions to fit available memory. The Python API
+`multiscale_changes(..., budget=gateburner.Cost(host=..., gpu=...))` accepts
+byte limits for per-run workspaces. Caller-owned arrays, the final result
+and decoder subprocesses need separate headroom.
 
 The optional output `<take>.temporal.npz` uses the same attribution and cached
 96×54 YUV as evidence. Version 2 records source and take content keys, source

@@ -15,8 +15,6 @@ from typing import Any, Callable, Iterable, Sequence
 
 import gateburner as gb
 
-from syncsummoner.progress import track
-
 __all__ = ["digest", "rate", "survey"]
 
 
@@ -49,6 +47,7 @@ def rate(
     """
     readers = [archive.reader(name, decode=decode) for name in islice(cycle(names), runs or 2 * streams)]
 
+    @gb.stage(executor="thread")
     def decode_one(reader: Any) -> int:
         count = min(reader.count, frames or reader.count)
         argv = reader.command(count=count)
@@ -58,9 +57,7 @@ def rate(
         return count
 
     start = clock()
-    with gb.ThreadPoolExecutor(streams, label=lambda _, args, kw: args[0].video) as pool:
-        done = gb.completed(lambda reader: pool.submit(decode_one, reader), readers, streams)
-        total = sum(count for _, count in track(done, desc=f"{decode} x{streams}", total=len(readers)))
+    total = sum(gb.run(readers, decode_one, workers=streams, label=lambda reader: str(reader.video)))
     return total / max(clock() - start, 1e-9)
 
 

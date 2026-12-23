@@ -12,19 +12,19 @@ import argparse
 import hashlib
 import json
 import logging
-import multiprocessing
 import os
 import subprocess
-from concurrent.futures import Executor, ProcessPoolExecutor
+from collections import Counter
+from concurrent.futures import Executor
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Sequence
 
 import cv2
-import gateburner as gb
 import numpy as np
 from threadpoolctl import threadpool_limits
 
 from syncsummoner import aesthetics
+from syncsummoner.probe import pipeline
 from syncsummoner.device.stored import captures
 from syncsummoner.probe import decoded, repeatability
 from syncsummoner.probe.archive import EXCHANGED, GAP, FrameArchive, stimulus_of
@@ -367,6 +367,12 @@ def _one(
         return found
 
 
+def _effects(item: pipeline.Program) -> list[dict]:
+    """Measure a program against its mapped clip."""
+    directory, *args = item.args
+    return _one(directory, item.name, *args)
+
+
 def measure(
     directory: str | Path,
     programs: Iterable[str] | None = None,
@@ -374,7 +380,7 @@ def measure(
     jobs: int = 1,
     ffmpeg: str = "ffmpeg",
     sheets: str | Path | None = None,
-    executor: Callable[..., Executor] = gb.ProcessPoolExecutor,
+    executor: Callable[..., Executor] | None = None,
     clip_cache: dict | None = None,
 ) -> dict[str, tuple[dict, list[dict]]]:
     """Every named program's stimulus record and setting effects, ``jobs`` programs at a time.
@@ -387,24 +393,11 @@ def measure(
     committed = archive.committed()
     names = sorted(committed) if programs is None else list(programs)
     verbosity = {logging.DEBUG: 1, logging.INFO: 0}.get(LOG.getEffectiveLevel(), -1)
-    options = (
-        {
-            "mp_context": multiprocessing.get_context("forkserver"),
-            "initializer": _worker,
-            "initargs": (verbosity,),
-        }
-        if executor in (gb.ProcessPoolExecutor, ProcessPoolExecutor)
-        else {}
-    )
-    if executor is gb.ProcessPoolExecutor:
-        options["label"] = lambda _fn, args, _kwargs: f"effects {args[1]}"
-    out: dict[str, tuple[dict, list[dict]]] = {}
-    workers = max(1, jobs)
-    with executor(workers, **options) as pool:
 
-        def submit(item):
-            name, stimulus = item
+    def inputs():
+        for name in names:
             meta = committed[name]
+            stimulus = stimulus_of(meta)
             key = (stimulus.get("sha256"), meta["width"], meta["height"], stimulus["strip_px"])
             frames = clip_cache.get(key) if clip_cache is not None else None
             if frames is None:
@@ -417,21 +410,27 @@ def measure(
                 )
                 if clip_cache is not None and key[0]:
                     clip_cache[key] = frames
-            return pool.submit(
-                _one,
+            workspace = 0
+            if executor is None:
+                counts = Counter(r.setpoint for r in archive.rows(name) if r.setpoint != GAP and r.shown >= 0)
+                _, h, w, channels = frames.shape
+                # Held captures and the source/output pair in uint8, unit RGB and Lab.
+                elements = max(counts.values(), default=0) * h * w * channels
+                workspace = elements * (3 + 4 * np.dtype(np.float32).itemsize)
+            args = (
                 str(directory),
-                name,
                 str(frames.filename),
                 ffmpeg,
                 str(sheets) if sheets else None,
                 frames.index if isinstance(frames, _RasterClip) else None,
             )
+            yield pipeline.Program(name, args, workspace)
 
-        items = ((name, stimulus_of(committed[name])) for name in names)
-        results = gb.completed(submit, items, workers)
-        for (name, stimulus), settings in track(results, desc="effects", total=len(names), unit="program"):
-            out[name] = (stimulus, settings)
-            LOG.info("%s: %s", name, json.dumps(summarise(settings)))
+    out: dict[str, tuple[dict, list[dict]]] = {}
+    results = pipeline.programs(_effects, inputs(), max(1, jobs), len(names), executor, _worker, (verbosity,))
+    for name, settings in track(results, desc="effects", total=len(names), unit="program"):
+        out[name] = (stimulus_of(committed[name]), settings)
+        LOG.info("%s: %s", name, json.dumps(summarise(settings)))
     return out
 
 

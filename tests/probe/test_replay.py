@@ -219,9 +219,10 @@ def test_worker_processes_return_what_threads_do(loop, tmp_path, monkeypatch):
     threaded = R.replay(archive, analyzer=aesthetics, loop=loop, jobs=2, executor=ThreadPoolExecutor)
     monkeypatch.chdir(tmp_path)
     pooled = R.replay(archive, analyzer=aesthetics, loop=loop, jobs=2)
-    (profile,) = tmp_path.glob(".gateburner/*/status.json")
+    (profile,) = tmp_path.glob(".gateburner/*/job.json")
     status = json.loads(profile.read_text(encoding="utf-8"))
-    assert status["completed"] == len(threaded) and not status["failed"]
+    assert status["status"] == "finished"
+    assert status["stages"][0]["completed"] == len(threaded)
     assert sorted(pooled) == ["a", "b", "c"]
     for name, result in pooled.items():
         assert [r.metrics for r in result.records] == [r.metrics for r in threaded[name].records]

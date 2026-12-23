@@ -2,13 +2,14 @@
 
 import ast
 import pathlib
+import sys
 
 import pytest
 
 from syncsummoner import aesthetics
 
 PACKAGE = pathlib.Path(aesthetics.__file__).parent
-ALLOWED_THIRD_PARTY = {"numpy", "scipy", "cv2"}
+ALLOWED_THIRD_PARTY = {"numpy", "scipy", "cv2", "skimage", "gateburner"}
 SOURCES = sorted(PACKAGE.glob("*.py"))
 
 
@@ -26,12 +27,12 @@ def imported_roots(path):
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)
 def test_no_imports_outside_the_package_or_its_extra(path):
-    """Only stdlib, numpy/scipy/cv2 and aesthetics itself may be imported."""
+    """Only stdlib, the aesthetics dependencies and aesthetics itself may be imported."""
     for root in imported_roots(path):
         if root == "syncsummoner":
             assert "syncsummoner.aesthetics" in path.read_text(encoding="utf-8")
         else:
-            assert root in ALLOWED_THIRD_PARTY or root not in {"pyvmancer", "yaml", "pyarrow"}
+            assert root in ALLOWED_THIRD_PARTY or root in sys.stdlib_module_names
 
 
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.name)

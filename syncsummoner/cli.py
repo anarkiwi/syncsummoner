@@ -943,7 +943,9 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     judging.add_argument("--workers", type=int, help="decoders per take (default: the jobs' share)")
     judging.add_argument("--no-model", action="store_true", help="test every step, not just live ones")
     judging.add_argument(
-        "--temporal", choices=("cpu", "cuda"), help="save per-plane source, output and residual changes"
+        "--temporal",
+        choices=("cpu", "cuda", "auto"),
+        help="save per-plane source, output and residual changes",
     )
     judging.set_defaults(func=_judge_cmd)
 

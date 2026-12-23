@@ -9,7 +9,6 @@ from pathlib import Path
 
 import gateburner as gb
 
-from syncsummoner.parallel import ordered
 from . import content, hdl
 from .library import Library, Program
 from .model import PCF, PACKAGE
@@ -40,7 +39,11 @@ def command(args):
     if len({p.name for p in programs}) != len(programs):
         raise ValueError("duplicate program names in history request")
     workers = min(args.jobs, hdl.cpus())
-    with gb.ThreadPoolExecutor(workers, label=lambda _, args, kw: args[0].name) as pool:
-        rows = ordered(lambda p: pool.submit(inspect, p, library.sdk), programs, workers, "HDMI memory paths")
+
+    @gb.stage(executor="thread")
+    def inventory(program):
+        return inspect(program, library.sdk)
+
+    rows = list(gb.run(programs, inventory, workers=workers, ordered=True, label=lambda p: p.name))
     print(json.dumps({"config": "hd_hdmi", "programs": rows}, indent=2))
     return int(any(row["status"] == "unknown" for row in rows))

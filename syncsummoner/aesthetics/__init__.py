@@ -1,8 +1,9 @@
 """Perceptual metrics for video and audio.
 
 A library-within-a-project, built to be extracted: it imports nothing from
-``syncsummoner.*``, does no I/O outside :mod:`syncsummoner.aesthetics.io`, and
-keeps no global RNG state. Boundary types are pinned in ``docs/contracts.md``.
+``syncsummoner.*``, keeps media I/O in :mod:`syncsummoner.aesthetics.io` and
+keeps no global RNG state. Temporal pipelines write local Gateburner profiles.
+Boundary types are pinned in ``docs/contracts.md``.
 """
 
 from syncsummoner.aesthetics.channels import ChannelEnergy, gabor_energy, gabor_bank
