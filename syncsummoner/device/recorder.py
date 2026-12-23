@@ -298,20 +298,24 @@ def held(frames: np.ndarray) -> tuple[float | None, bool]:
     if len(frames) < 4:
         return None, True
     flat = frames.reshape(len(frames), -1)
-    flat = flat[np.r_[True, np.any(flat[1:] != flat[:-1], axis=1)]]
-    if len(flat) < 4:
-        return None, True
+    changed = np.any(flat[1:] != flat[:-1], axis=1)
+    if not changed.all():
+        if np.count_nonzero(changed) < 3:
+            return None, True
+        flat = flat[np.r_[True, changed]]
     step = np.diff(flat, axis=0)
     norm = np.linalg.norm(step, axis=1)
     corr = np.einsum("ij,ij->i", step[:-1], step[1:]) / (norm[:-1] * norm[1:])
     motion = float(corr.mean())
     noise = abs(motion + 0.5) <= SIGMA * corr.std(ddof=1) / math.sqrt(len(corr))
+    if not noise:
+        return motion, False
     count, pixels = flat.shape
     mean = flat.mean(axis=0)
     within = float(np.square(flat - mean).sum()) / (pixels * (count - 1))
     ratio = count * float(mean.var(ddof=1)) / within
     shared = ratio > 1.0 + SIGMA * math.sqrt(2.0 / (pixels - 1) + 2.0 / (pixels * (count - 1)))
-    return motion, bool(noise and shared)
+    return motion, bool(shared)
 
 
 class Recorder:

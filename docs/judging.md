@@ -206,9 +206,15 @@ continuous valid attribution. Set `bits` on the case for strip widths
 other than 16. Use a fresh private output directory on local storage.
 
 ```sh
-python -m tools.motionstudy cases.json build/motion
+python -m tools.motionstudy cases.json build/motion --workers 3
 stoneburner --db build/motion/study.sqlite show STUDY_ID
 ```
+
+The study loads each recording's cached luma once and selects the aligned
+frames once. The default runs detectors sequentially. With `--workers`
+above one, up to three Gateburner threads share those inputs and reuse
+one pool across recordings. Allow memory for each detector's working
+arrays. Each case still evaluates all three classifiers for paired evidence.
 
 The command prints the study ID and development decisions. Each recording
 is one unit with three protected cases covering the labelled take, a held

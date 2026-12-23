@@ -174,3 +174,13 @@ def test_too_few_distinct_frames_cannot_show_motion():
     frames = held_picture(np.random.default_rng(5), count=3)
     assert held(np.concatenate([frames, frames[-1:].repeat(10, axis=0)]))[1]
     assert held(np.empty((0, 4, 4)))[1]
+
+
+def test_decisive_motion_skips_spatial_variance(monkeypatch):
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("unnecessary spatial variance calculation")
+
+    monkeypatch.setattr(np, "square", unexpected)
+    frames = np.arange(40, dtype=float).reshape(10, 2, 2)
+    assert held(frames) == (1.0, False)
+    assert held(np.repeat(frames, 2, axis=0)) == held(frames)
