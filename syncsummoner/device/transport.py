@@ -255,6 +255,10 @@ class Transport:
         exported = json.loads(self._shell.read_file(written["path"]).decode("utf-8"))
         return settings_entries(exported)
 
+    def active_programs(self) -> list[str]:
+        """Read the current folder without switching authors or updating the full inventory."""
+        return list(self._device.active_programs())
+
     def programs(self) -> list[str]:
         """Every installed FPGA program name, kept per author for :meth:`_needs_enumerate`."""
         names = list(self._device.programs())
