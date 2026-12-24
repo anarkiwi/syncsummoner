@@ -54,7 +54,7 @@ def test_a_takes_gating_classes_are_analysed_together_first(tiny, monkeypatch, t
         return real_prepare(self, keys)
 
     def conditions(self, free=()):
-        if not self._path(frozenset(free)).exists():  # pylint: disable=protected-access
+        if self is fresh and not self._path(frozenset(free)).exists():  # pylint: disable=protected-access
             alone.append(frozenset(free))
         return real_conditions(self, free)
 
