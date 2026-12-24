@@ -88,7 +88,7 @@ RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir \
         "pystoneburner==0.5.0" black pylint pytest pytest-cov pytest-xdist pytest-timeout import-linter "pysayme>=0.8.2" \
     && /venv/bin/pip install --no-cache-dir \
         "numpy>=1.24" "scipy>=1.11" "opencv-python-headless>=4.9" "scikit-image>=0.22" \
-        "scikit-learn>=1.4" "pyyaml>=6.0" "pyarrow>=15.0" "librosa>=0.10" "soundfile>=0.12" "tqdm>=4.66" "threadpoolctl>=3.1" "gateburner>=0.1.0,<0.2" "linuxpy>=0.25" \
+        "scikit-learn>=1.4" "pyyaml>=6.0" "pyarrow>=15.0" "librosa>=0.10" "soundfile>=0.12" "tqdm>=4.66" "threadpoolctl>=3.1" "gateburner>=0.5.0,<0.6" "linuxpy>=0.25" \
         "pyvmancer[serial]>=0.8.0" "python-sat>=1.8.dev16" /wheels/dd-*.whl
 
 # The seam check (design SS2.7): only the aesthetics extra, no device stack.
@@ -97,7 +97,7 @@ COPY pyproject.toml README.md LICENSE ./
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir \
         pytest pytest-cov pytest-xdist pytest-timeout \
     && /venv/bin/pip install --no-cache-dir \
-        "gateburner>=0.1.0,<0.2" "numpy>=1.24" "scipy>=1.11" "opencv-python-headless>=4.9" "scikit-image>=0.22"
+        "gateburner>=0.5.0,<0.6" "numpy>=1.24" "scipy>=1.11" "opencv-python-headless>=4.9" "scikit-image>=0.22"
 
 # The image the rig is driven from: ffmpeg for capture and mastering, ssh for the Pi.
 FROM hdl AS runtime
@@ -108,7 +108,7 @@ ENV SYNCSUMMONER_KMSPLAY=/opt/syncsummoner/kmsplay
 COPY pyproject.toml README.md LICENSE ./
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir \
         "numpy>=1.24" "scipy>=1.11" "opencv-python-headless>=4.9" "scikit-image>=0.22" \
-        "scikit-learn>=1.4" "pyyaml>=6.0" "pyarrow>=15.0" "librosa>=0.10" "soundfile>=0.12" "tqdm>=4.66" "threadpoolctl>=3.1" "gateburner>=0.1.0,<0.2" "linuxpy>=0.25" \
+        "scikit-learn>=1.4" "pyyaml>=6.0" "pyarrow>=15.0" "librosa>=0.10" "soundfile>=0.12" "tqdm>=4.66" "threadpoolctl>=3.1" "gateburner>=0.5.0,<0.6" "linuxpy>=0.25" \
         "pyvmancer[all]>=0.8.0" "python-sat>=1.8.dev16" /wheels/dd-*.whl
 COPY . .
 RUN /venv/bin/pip install --no-deps -e .
