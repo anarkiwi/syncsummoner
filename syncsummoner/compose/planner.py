@@ -306,7 +306,7 @@ def _gestures(
                 arrival=float(opening if k == 0 else start - (slots.size - 1) / fps),
                 duration=0.0,
                 intensity=float(palette.quantile[pick]),
-                targets=tuple(int(s) + 1 for s in slots),
+                targets=tuple((slots + 1).tolist()),
                 seed=int(palette.setpoints[pick]),
                 values=tuple(int(v) for v in values[slots]),
             )
