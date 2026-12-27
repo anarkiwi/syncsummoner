@@ -213,7 +213,7 @@ def allot(total: int, dims: Sequence[int]) -> list[int]:
     """
     weight = np.asarray(dims, dtype=np.float64)
     share = total * weight / weight.sum() if weight.sum() else np.zeros_like(weight)
-    return [int(2 ** math.floor(math.log2(s))) if s >= 1 else 0 for s in share]
+    return np.where(share >= 1, np.ldexp(1.0, np.frexp(share)[1] - 1), 0).astype(int).tolist()
 
 
 def fill(total: int, dims: Sequence[int], caps: Sequence[int]) -> list[int]:
