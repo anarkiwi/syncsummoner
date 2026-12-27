@@ -128,3 +128,13 @@ jobs:
           cache-from: type=gha,scope=aesthetics
           cache-to: type=gha,mode=max,scope=aesthetics
       - run: docker run --rm syncsummoner-aesthetics:latest
+
+  ci:
+    if: always()
+    needs: [lint, test, kmsplay, runtime-nonroot, gpu-image, aesthetics-seam]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
