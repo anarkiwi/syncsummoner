@@ -84,7 +84,7 @@ def shifted_p(
 def take_events(take: str | Path, plan: str | Path, config: Any) -> dict:
     """A session take's loss events on its clip frames and plan setpoints, and its lost clip frames."""
     from syncsummoner.compose import lock  # pylint: disable=import-outside-toplevel
-    from syncsummoner.device.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+    from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe import decoded  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe.locked import read_plan  # pylint: disable=import-outside-toplevel
 

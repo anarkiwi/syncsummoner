@@ -425,16 +425,13 @@ def capture(
 
     The program is loaded once for them all; a fault anywhere is every take's, since they share one session.
     """
+    from pyavermedia.recorder import Recorder
+    from pyavermedia.v4l2rec import read_log, sidecar
     from pyvmancer.ccmap import cc_map_report  # pylint: disable=import-outside-toplevel
 
     from syncsummoner.compose import locktake, render, session  # pylint: disable=import-outside-toplevel
     from syncsummoner.compose.timecode import clip_layout  # pylint: disable=import-outside-toplevel
-    from syncsummoner.device.recorder import (  # pylint: disable=import-outside-toplevel
-        Recorder,
-        require_route,
-        require_signal,
-    )
-    from syncsummoner.device.v4l2rec import read_log, sidecar  # pylint: disable=import-outside-toplevel
+    from syncsummoner.device.recorder import require_route, require_signal
 
     outs = [Path(out) for out in outs]
     rig = render.open_rig(config, capture=False)
@@ -546,7 +543,7 @@ def collect(
     ``settle`` says which settle the rows waited and where it was measured; it is kept in the evidence.
     """
     from syncsummoner.compose.judge import judge_take  # pylint: disable=import-outside-toplevel
-    from syncsummoner.device.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+    from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
     from syncsummoner.device.wire import load_wire  # pylint: disable=import-outside-toplevel
 
     program = str(load_wire(take)["program"])

@@ -23,6 +23,7 @@ from typing import Callable, Mapping, Sequence
 
 import gateburner as gb
 import numpy as np
+from pyavermedia.stored import captures
 
 from syncsummoner import aesthetics
 from syncsummoner.compose import lock
@@ -30,7 +31,6 @@ from syncsummoner.compose.chroma import exchanged
 from syncsummoner.compose.cut import Cut
 from syncsummoner.compose.score import Score
 from syncsummoner.device.recorder import held
-from syncsummoner.device.stored import captures
 from syncsummoner.probe import decoded
 from syncsummoner.probe.chroma import to_rgb
 from syncsummoner.probe.decoded import Features

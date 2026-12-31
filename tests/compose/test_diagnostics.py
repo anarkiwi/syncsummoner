@@ -5,9 +5,10 @@
 import json
 from pathlib import Path
 
+from pyavermedia import v4l2rec
+
 from syncsummoner import cli, naming
 from syncsummoner.compose import diagnostics, lock
-from syncsummoner.device import v4l2rec
 from syncsummoner.probe import decoded
 from tests.compose.locked import CLEAN, STANDARD, take
 

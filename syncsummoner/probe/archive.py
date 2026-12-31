@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
+from pyavermedia.stored import captures
+from pyavermedia.v4l2rec import sidecar
 
 from syncsummoner.device.profile import PARAM_COUNT
-from syncsummoner.device.stored import captures
-from syncsummoner.device.v4l2rec import sidecar
 from syncsummoner.probe.chroma import SWAP
 from syncsummoner.probe.fit import load_measurements, save_measurements
 from syncsummoner.probe.store import ProgramDirectory, ProgramKey, atomic_write, slug, temp_sibling

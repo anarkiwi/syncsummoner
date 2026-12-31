@@ -62,7 +62,7 @@ def test_open_rig_builds_from_the_device_layer(monkeypatch):
         for key, value in attrs.items():
             setattr(mod, key, value)
         monkeypatch.setitem(sys.modules, name, mod)
-        monkeypatch.setattr("syncsummoner.device." + name.rsplit(".", 1)[1], mod, raising=False)
+        monkeypatch.setattr(name, mod, raising=False)
         return mod
 
     def record(key):
@@ -83,7 +83,7 @@ def test_open_rig_builds_from_the_device_layer(monkeypatch):
         built["capture"] = (args, kwargs)
         return types.SimpleNamespace(open=lambda: "open capture")
 
-    module("syncsummoner.device.capture", Capture=capture)
+    module("pyavermedia.capture", Capture=capture)
     module("syncsummoner.device.playout", ClipPlayer=record("playout"))
     module("syncsummoner.device.link", Link=record("link"))
     with pytest.raises(loadtimes.NoLoadRecordError, match="--stall"):
@@ -121,7 +121,7 @@ def test_open_rig_hands_back_an_open_capture(monkeypatch):
             """Close."""
             opened.append("close")
 
-    import syncsummoner.device.capture as capture_mod
+    import pyavermedia.capture as capture_mod
     import syncsummoner.device.link as link_mod
     import syncsummoner.device.playout as playout_mod
     import syncsummoner.device.session as session_mod
@@ -223,7 +223,7 @@ def test_render_cuts_runs_one_pass_per_program_and_refuses_a_blank_one(monkeypat
 
 def test_a_recorded_rig_leaves_the_card_for_the_recorder(monkeypatch):
     """A capture held here stops ffmpeg opening the card, and the pass dies at once."""
-    import syncsummoner.device.capture as capture_mod
+    import pyavermedia.capture as capture_mod
     import syncsummoner.device.link as link_mod
     import syncsummoner.device.playout as playout_mod
     import syncsummoner.device.session as session_mod
@@ -279,7 +279,7 @@ def test_an_unproven_take_is_reported_and_still_judged(monkeypatch, tmp_path, ca
 
 def failed_attribution(monkeypatch, sequence):
     """A take whose attribution fails, its sidecar numbering captures as ``sequence``."""
-    from syncsummoner.device import v4l2rec  # pylint: disable=import-outside-toplevel
+    from pyavermedia import v4l2rec  # pylint: disable=import-outside-toplevel
 
     def attribute(*_, **__):
         raise L.LockError("clip frames 3..5 have no capture")

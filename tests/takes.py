@@ -7,8 +7,7 @@ from types import SimpleNamespace
 
 import cv2
 import numpy as np
-
-from syncsummoner.device import v4l2rec as vr
+from pyavermedia import v4l2rec as vr
 
 WIDTH, HEIGHT = 32, 16
 

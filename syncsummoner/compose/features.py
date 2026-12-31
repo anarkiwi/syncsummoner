@@ -111,7 +111,7 @@ class Features:
 
 def ffmpeg_decode(path: str | Path, *, sr: int, ffmpeg: str = "ffmpeg") -> np.ndarray:
     """Decode anything ffmpeg can read to mono float32 at ``sr``."""
-    from syncsummoner.device.recorder import require_ffmpeg  # pylint: disable=import-outside-toplevel
+    from pyavermedia.recorder import require_ffmpeg  # pylint: disable=import-outside-toplevel
 
     cmd = [require_ffmpeg(ffmpeg), "-nostdin", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(sr)]
     proc = subprocess.run([*cmd, "-f", "f32le", "-"], capture_output=True, check=False)

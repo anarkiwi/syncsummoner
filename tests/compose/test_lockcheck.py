@@ -7,6 +7,8 @@ import types
 
 import numpy as np
 import pytest
+from pyavermedia import recorder as recorder_mod
+from pyavermedia.v4l2rec import sidecar
 
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import lockcheck as LC
@@ -14,8 +16,6 @@ from syncsummoner.compose import render as R
 from syncsummoner.compose.session import NoLoadTimeError
 from syncsummoner.device import loadtimes
 from syncsummoner.compose.timecode import ClipLayout
-from syncsummoner.device import recorder as recorder_mod
-from syncsummoner.device.v4l2rec import sidecar
 from syncsummoner.probe import decoded
 from tests.compose.locked import CLEAN, STANDARD, take
 

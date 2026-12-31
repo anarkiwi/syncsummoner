@@ -13,9 +13,10 @@ import os
 import subprocess
 from pathlib import Path
 
+from pyavermedia.stored import Stored, captures
+
 from syncsummoner.compose.chroma import swapped
 from syncsummoner.compose.takecheck import UnsafeOutputError, gate
-from syncsummoner.device.stored import Stored, captures
 from syncsummoner.progress import stage
 
 #: Seconds of fade at each edge unless a caller says otherwise.

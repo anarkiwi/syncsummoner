@@ -7,13 +7,13 @@ import subprocess
 
 import numpy as np
 import pytest
+from pyavermedia.v4l2rec import sidecar
 
 from syncsummoner.compose import lock as LK
 from syncsummoner.compose import master as M
 from syncsummoner.compose import render as R
 from syncsummoner.device import doctor as DR
 from syncsummoner.device.recorder import inspect_take
-from syncsummoner.device.v4l2rec import sidecar
 from syncsummoner.probe.dedupe import dedupe
 from tests import takes
 

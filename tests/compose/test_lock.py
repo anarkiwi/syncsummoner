@@ -8,10 +8,10 @@ import types
 
 import numpy as np
 import pytest
+from pyavermedia.v4l2rec import FLAG_ERROR, FRAME, sidecar
 
 from syncsummoner.compose import evidence as ev
 from syncsummoner.compose import lock as L
-from syncsummoner.device.v4l2rec import FLAG_ERROR, FRAME, sidecar
 from syncsummoner.device.wire import TICK, READ, RECEIPT, SEND
 from syncsummoner.probe import decoded
 from syncsummoner.probe.patterns import burn_timecode, read_timecode

@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any, Mapping
 
 import numpy as np
+from pyavermedia.v4l2rec import read_log
 
 from syncsummoner.compose.evidence import START
 from syncsummoner.compose.lock import ANCHOR_FRAMES, signed
 from syncsummoner.compose.locktake import LeadIn, wet_at
-from syncsummoner.device.v4l2rec import read_log
 from syncsummoner.device.wire import SEND, load_wire
 from syncsummoner.probe import decoded
 from syncsummoner.probe.chroma import SWAP, ChromaOrder, order_of

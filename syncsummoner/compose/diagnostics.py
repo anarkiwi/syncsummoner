@@ -7,11 +7,11 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 import numpy as np
+from pyavermedia.v4l2rec import FLAG_ERROR, read_log
 
 from syncsummoner import naming
 from syncsummoner.compose import frameline, lock
 from syncsummoner.device.playout import flip_summary
-from syncsummoner.device.v4l2rec import FLAG_ERROR, read_log
 from syncsummoner.probe import decoded, footage
 from syncsummoner.progress import track
 

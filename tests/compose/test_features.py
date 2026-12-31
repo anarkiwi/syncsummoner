@@ -8,10 +8,10 @@ import types
 
 import numpy as np
 import pytest
+from pyavermedia import recorder as recorder_mod
 from scipy.io import wavfile
 
 from syncsummoner.compose import features as F
-from syncsummoner.device import recorder as recorder_mod
 
 from . import SEGMENT_KW, SR, click_track, make_features
 

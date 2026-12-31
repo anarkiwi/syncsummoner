@@ -20,11 +20,11 @@ from typing import Any, Callable, Mapping
 
 import gateburner as gb
 import numpy as np
+from pyavermedia.stored import Stored, captures
+from pyavermedia.v4l2rec import read_log, sidecar
 
 from syncsummoner.device.playout import digest_into
 from syncsummoner.device.recorder import INSPECT_SIZE
-from syncsummoner.device.stored import Stored, captures
-from syncsummoner.device.v4l2rec import read_log, sidecar
 from syncsummoner.probe.patterns import read_codes
 from syncsummoner.progress import LOG, meter, track
 from syncsummoner.raster import Raster

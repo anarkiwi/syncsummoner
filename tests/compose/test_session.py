@@ -4,13 +4,14 @@ import json
 
 import numpy as np
 import pytest
+from pyavermedia import v4l2rec
 
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import locktake as LT
 from syncsummoner.compose import relocks
 from syncsummoner.compose import session as SS
 from syncsummoner.compose.timecode import ClipLayout, LayoutError
-from syncsummoner.device import loadtimes, v4l2rec
+from syncsummoner.device import loadtimes
 from syncsummoner.probe import decoded
 from tests.compose import test_locktake
 from tests.compose.test_locktake import (  # pylint: disable=unused-import

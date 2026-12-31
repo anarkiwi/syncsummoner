@@ -15,8 +15,8 @@ coordinated change; changing `aesthetics` is a version bump.
 
 OpenCV decodes BGR. Convert at the boundary. `aesthetics` never sees BGR.
 
-The capture card delivers `YUYV`, the one format it advertises, and `device.capture` is
-the only place that decodes 4:2:2; see `docs/hardware.md`.
+`pyavermedia.capture` decodes the card’s uncompressed `YUYV` 4:2:2 frames.
+See [hardware.md](hardware.md) for the recording formats.
 
 ## `syncsummoner.aesthetics`
 

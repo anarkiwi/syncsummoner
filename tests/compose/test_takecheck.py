@@ -9,6 +9,7 @@ import subprocess
 
 import numpy as np
 import pytest
+from pyavermedia.v4l2rec import FRAME
 from scipy import ndimage
 
 from syncsummoner import aesthetics
@@ -16,7 +17,6 @@ from syncsummoner.compose import render as R
 from syncsummoner.compose import takecheck as T
 from syncsummoner.compose.score import Score, Section
 from syncsummoner.device import recorder as rec
-from syncsummoner.device.v4l2rec import FRAME
 from syncsummoner.probe import decoded
 from syncsummoner.probe import footage as F
 

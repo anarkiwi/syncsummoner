@@ -7,9 +7,9 @@ import shutil
 
 import numpy as np
 import pytest
+from pyavermedia import stored as st
+from pyavermedia import v4l2rec as vr
 
-from syncsummoner.device import stored as st
-from syncsummoner.device import v4l2rec as vr
 from syncsummoner.probe import dedupe as dd
 from tests import takes
 
