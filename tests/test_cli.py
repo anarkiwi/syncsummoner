@@ -8,10 +8,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pyavermedia import capture as capture_mod
+from pyavermedia import recorder as recording
 from pyvmancer import CcMapError
 
 from syncsummoner import cli
-from syncsummoner.device import capture as capture_mod
 from syncsummoner.device import link as link_mod
 from syncsummoner.device import recorder as recorder_mod
 from syncsummoner.device import session as session_mod
@@ -210,7 +211,7 @@ def harvested_fixture(monkeypatch):
     monkeypatch.setattr(transport_mod, "Transport", Port)
     monkeypatch.setattr(link_mod, "Link", Link)
     monkeypatch.setattr(recorder_mod, "Recorder", Rec)
-    monkeypatch.setattr(recorder_mod, "require_ffmpeg", lambda *a, **kw: "ffmpeg")
+    monkeypatch.setattr(recording, "require_ffmpeg", lambda *a, **kw: "ffmpeg")
     monkeypatch.setattr(harvest_mod, "harvest", fake_harvest)
     return seen
 
@@ -261,7 +262,7 @@ def test_probe_archive_lists_dark_programs_and_retries_them_when_asked(harvested
 def test_probe_archive_records_the_card_losslessly(harvested, tmp_path):
     assert cli.main(["probe", "archive", "--out", str(tmp_path), "--capture", "/dev/video9"]) == 0
     kwargs = harvested["recorder"].kwargs
-    assert kwargs["mode"] is recorder_mod.FFV1
+    assert kwargs["mode"] is recording.FFV1
     assert kwargs["device"] == "/dev/video9"
     assert (kwargs["width"], kwargs["height"], kwargs["fps"]) == (1920, 1080, 30)
     assert harvested["config"].timing == "1080p30"
@@ -280,7 +281,7 @@ def test_probe_archive_reports_a_device_gone_from_usb_as_a_failure(monkeypatch, 
     monkeypatch.setattr(transport_mod, "Transport", Port)
     monkeypatch.setattr(link_mod, "Link", Link)
     monkeypatch.setattr(recorder_mod, "Recorder", Rec)
-    monkeypatch.setattr(recorder_mod, "require_ffmpeg", lambda *a, **kw: "ffmpeg")
+    monkeypatch.setattr(recording, "require_ffmpeg", lambda *a, **kw: "ffmpeg")
     monkeypatch.setattr(harvest_mod, "harvest", lambda *a, **kw: harvest_mod.HarvestReport(gone=True))
     assert cli.main(["probe", "archive", "--out", str(tmp_path)]) == 1
 
@@ -292,7 +293,7 @@ def test_probe_archive_fails_fast_with_no_ffmpeg_and_never_touches_the_rig(monke
         raise AssertionError("the rig must not be touched before require_ffmpeg is checked")
 
     monkeypatch.setattr(transport_mod, "Transport", SimpleNamespace(open=unreachable))
-    monkeypatch.setattr(recorder_mod.shutil, "which", lambda name: None)
+    monkeypatch.setattr("shutil.which", lambda name: None)
     assert cli.main(["probe", "archive", "--out", str(tmp_path)]) == 1
 
 
@@ -464,7 +465,7 @@ def test_every_documented_flag_is_actually_registered(command, flags, capsys):
 
 def _render_stubs(monkeypatch, seen):
     """Stand in for the rig and for ffmpeg, recording what each was asked to do."""
-    monkeypatch.setattr(recorder_mod, "require_ffmpeg", lambda *a, **k: "ffmpeg")
+    monkeypatch.setattr(recording, "require_ffmpeg", lambda *a, **k: "ffmpeg")
     monkeypatch.setattr(cli, "_profiles_in", lambda directory: {"g": object()})
 
     def fake_render(score, source, out, **kwargs):
@@ -781,7 +782,7 @@ def _lockcheck_stubs(monkeypatch, seen, ok=True):
     from syncsummoner.compose import render as render_mod
 
     report = SimpleNamespace(ok=ok, summary=lambda: "LOCKED" if ok else "NOT LOCKED")
-    monkeypatch.setattr(recorder_mod, "require_ffmpeg", lambda *a, **k: "ffmpeg")
+    monkeypatch.setattr(recording, "require_ffmpeg", lambda *a, **k: "ffmpeg")
     monkeypatch.setattr(
         render_mod,
         "write_timecoded",

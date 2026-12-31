@@ -7,6 +7,7 @@ import types
 from pathlib import Path
 
 import numpy as np
+from pyavermedia.v4l2rec import FRAME, sidecar
 
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import judge as J
@@ -16,7 +17,6 @@ from syncsummoner.compose import render as R
 from syncsummoner.compose.score import Layer, Score, Section
 from syncsummoner.compose.timecode import ClipLayout
 from syncsummoner.device.playout import FLIP
-from syncsummoner.device.v4l2rec import FRAME, sidecar
 from syncsummoner.probe import decoded
 from tests.compose import PROBED, rig_transport
 

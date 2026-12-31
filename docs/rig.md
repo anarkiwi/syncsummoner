@@ -122,18 +122,31 @@ vmancer shell "fpga status"         # state, configured, program
 vmancer shell "video status"        # source, timing, lock, output
 ```
 
+## Capture card
+
+[pyavermedia](https://github.com/anarkiwi/pyavermedia) supplies the recorder,
+V4L2 sidecar readers and card diagnostics. Run `pyavermedia devices` to find the
+GC553G2 by serial or USB port. Check the advertised mode with
+`pyavermedia doctor --device /dev/video0`. Keep each recording with its
+`.v4l2` sidecar. Both archived and deduplicated takes remain readable.
+
+Firmware management runs separately from Videomancer upgrades. Follow the
+[card firmware guide](https://github.com/anarkiwi/pyavermedia/blob/main/docs/firmware.md)
+with all capture sessions closed. Recheck signal, colour and timing after any
+update.
+
 ## Gotchas
 
-Only one process may hold `/dev/video0`. `syncsummoner.device.v4l2rec` records
+Only one process may hold `/dev/video0`. `pyavermedia.v4l2rec` records
 the card, so nothing else may open it during a pass; a `Capture` handle left open
 makes the recorder exit immediately. Reopening costs a relock
 ([hardware.md](hardware.md#capture-lock-is-slow)), so a pass records once rather
 than per sample.
 
-The capture card reports no signal state and synthesizes a "No Signal" slide
+The card exposes no V4L2 signal state and synthesizes a "No Signal" slide
 rather than going black, so whether there is signal comes from the Videomancer's
 HDMI transmitter in `video status`, never from the picture; see
-[hardware.md](hardware.md#signal-comes-from-the-videomancers-transmitter-the-card-exposes-none).
+[hardware.md](hardware.md#live-signal-checks-use-the-videomancer-transmitter).
 
 Park the panel before measuring. MIDI CC is an offset onto the physical knob
 position, not an absolute set.

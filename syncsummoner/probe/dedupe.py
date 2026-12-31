@@ -16,9 +16,8 @@ from typing import Iterable, Iterator, Sequence
 
 import gateburner as gb
 import numpy as np
-
-from syncsummoner.device.stored import Stored, digest_of
-from syncsummoner.device.v4l2rec import (
+from pyavermedia.stored import Stored, digest_of
+from pyavermedia.v4l2rec import (
     FOURCC,
     STORED,
     Layout,
@@ -27,6 +26,7 @@ from syncsummoner.device.v4l2rec import (
     read_sidecar,
     sidecar,
 )
+
 from syncsummoner.probe.decoded import ffprobe_for
 from syncsummoner.progress import LOG, track
 

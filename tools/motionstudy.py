@@ -8,12 +8,12 @@ from pathlib import Path
 
 import gateburner as gb
 import numpy as np
+from pyavermedia.v4l2rec import read_log
 from stoneburner import Ledger, decode, protected_batch, protected_coordinates, provenance
 
 from syncsummoner.compose import motion
 from syncsummoner.device import recorder
 from syncsummoner.compose.lock import recorded_attribution
-from syncsummoner.device.v4l2rec import read_log
 from syncsummoner.progress import configure, track
 
 

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from pyavermedia.recorder import MJPEG, RecorderError
 from pyvmancer import LatencyReport, PortBusyError, RateResult, VmancerError
 from pyvmancer.latency import DEFAULT_RATES
 from pyvmancer.midi import MidiController
@@ -17,7 +18,6 @@ from syncsummoner import cli
 from syncsummoner.device import doctor as dr
 from syncsummoner.device.doctor import Doctor, Format
 from syncsummoner.device.host import HostCommandError
-from syncsummoner.device.recorder import MJPEG, RecorderError
 from syncsummoner.device.transport import ProgramInfo, Transport
 from syncsummoner.probe.chroma import TO_YUV, order_of
 from syncsummoner.probe.patterns import generate
@@ -272,10 +272,6 @@ def test_card_on_usb2_loses_mjpeg(rig):
     assert found["capture.mode"].detail == "1920x1080 offered as nothing"
 
 
-def test_the_cards_own_usb2_hub_is_not_read(tmp_path):
-    assert dr.usb_speed(sysfs(tmp_path, "5000", hub="480"), "/dev/video0") == 5000
-
-
 def test_missing_capture_node(rig, tmp_path):
     doc = rig()
     doc.capture = "/dev/video7"
@@ -291,12 +287,6 @@ def test_missing_ffmpeg_fails_the_mode_check(rig):
     found = by_check(rig(formats=absent).checks())
     assert found["capture.usb_speed"].ok and not found["capture.mode"].ok
     assert "not found" in found["capture.mode"].detail
-
-
-def test_parse_formats_keeps_every_size():
-    offered = dr.parse_formats(USB3_FORMATS)
-    assert offered["mjpeg"] == {"1920x1080", "2560x1440"}
-    assert "1920x1080" in offered["nv12"] and "Error" not in str(offered)
 
 
 def test_output_held_at_ntsc_fails_the_format(rig):
@@ -490,19 +480,6 @@ def test_last_frame_reads_the_take_as_recorded(tmp_path):
     frame = dr.last_frame(take, width, height)
     assert dr.bar_names(dr.bar_channels(frame)) == dr.bar_names(dr.bar_channels(bars))
     assert dr.last_frame(tmp_path / "missing.mkv", width, height) is None
-
-
-def test_list_formats_reads_ffmpeg_stderr(monkeypatch):
-    seen = {}
-
-    def run(argv, **kwargs):
-        seen["argv"], seen["kwargs"] = argv, kwargs
-        return subprocess.CompletedProcess(argv, 251, "", USB3_FORMATS)
-
-    monkeypatch.setattr(dr.subprocess, "run", run)
-    monkeypatch.setattr(dr, "require_ffmpeg", lambda name: f"/usr/bin/{name}")
-    assert dr.list_formats("/dev/video0") == USB3_FORMATS
-    assert seen["argv"][-4:] == ["-list_formats", "all", "-i", "/dev/video0"]
 
 
 def measured(lags=((5, 0.04), (80, 0.05)), *, single=0.033, timing="1080p30", restored=True):

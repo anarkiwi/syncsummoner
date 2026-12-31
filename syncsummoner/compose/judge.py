@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 import gateburner as gb
 import numpy as np
+from pyavermedia.v4l2rec import FLAG_ERROR
 
 from syncsummoner.aesthetics.temporal import multiscale_changes
 from syncsummoner.compose import chroma, frameline, locktake
@@ -24,7 +25,6 @@ from syncsummoner.compose.score import Layer, Score
 from syncsummoner.compose.takecheck import CheckReport, check_takes
 from syncsummoner.device.profile import PARAM_COUNT
 from syncsummoner.device.recorder import TakeReport, inspect_luma
-from syncsummoner.device.v4l2rec import FLAG_ERROR
 from syncsummoner.naming import evidence_path, meta_path, read_record
 from syncsummoner.probe import decoded
 from syncsummoner.probe.store import atomic_write

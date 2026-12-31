@@ -4,12 +4,12 @@ import json
 
 import numpy as np
 import pytest
+from pyavermedia.v4l2rec import FRAME
 
 from syncsummoner.compose import relocks as R
 from syncsummoner.compose.evidence import START
 from syncsummoner.compose.locktake import LeadIn
 from syncsummoner.device import loadtimes
-from syncsummoner.device.v4l2rec import FRAME
 from syncsummoner.device.wire import SEND
 
 PERIOD = 16_666_667

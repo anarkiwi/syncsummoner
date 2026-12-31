@@ -262,15 +262,20 @@ The card returns frames at its own rate, not the session's: a 10 s pass at
 `1080p30` comes back as ~600 frames, two per session frame
 ([the card's clock](#the-cards-clock)).
 
-## Signal comes from the Videomancer's transmitter; the card exposes none
+## Live signal checks use the Videomancer transmitter
 
 The capture card (AVerMedia Live Gamer Ultra 2.1, `uvcvideo`) has no readable
-signal state. V4L2 `ENUMINPUT` always reports ok, there is no DV-timings ioctl,
+signal state through the standard V4L2 controls. V4L2 `ENUMINPUT` always reports ok, there is no DV-timings ioctl,
 the format list does not change with the source, and its vendor UVC extension
 unit is an undocumented request/response mailbox that stays the same across
 signal loss. With no input it synthesizes a high-contrast achromatic *No Signal*
 slide, which no pixel test can tell from black-and-white program output
 (`Lumarian`, `Colorbars` and `Pinwheel`'s effect frames all read as it).
+
+[pyavermedia](https://github.com/anarkiwi/pyavermedia) can query the GC553G2
+receiver with `pyavermedia hdmi status --detach` between sessions. This command
+can unbind the video driver and interrupt capture. Recheck the video node after
+it runs. The live recorder never issues vendor USB commands.
 
 The card's only input is the Videomancer's HDMI output, which keeps driving even
 while the Pi's link is down; the card loses signal only when the transmitter
@@ -565,7 +570,7 @@ look faulted.
 | `ffmpeg -f v4l2 -input_format yuyv422 -c:v ffv1` | 29.8 fps |
 | `ffmpeg -f v4l2 -input_format mjpeg -c copy` | 59.8 fps |
 
-The host touches no frame while the rig runs: `syncsummoner.device.v4l2rec` dequeues
+The host touches no frame while the rig runs: `pyavermedia.v4l2rec` dequeues
 the card's buffers with linuxpy and pipes them untouched into ffmpeg, which stores them
 (`-c:v copy` for MJPEG, FFV1 for an archive). The sidecar's timestamps are the driver's
 `CLOCK_MONOTONIC` buffer times, the clock `time.monotonic` reads, so frames attribute to
@@ -580,7 +585,7 @@ the stored ones as IVF, each with its capture's timestamp, so the file keeps rea
 sidecar (version 2: a header naming the stored fourcc, size and time base, then one row per
 capture) adds to each capture's `FRAME` row the stored frame showing it and its timestamp.
 `read_log` returns the `FRAME` rows of either version. Every reader opens a take through
-`syncsummoner.device.stored.captures`, which hands ffmpeg every capture as it arrived: an old
+`pyavermedia.stored.captures`, which hands ffmpeg every capture as it arrived: an old
 take directly, a deduplicated one through a FIFO fed from the stored frames, each checked
 against its logged size and digest.
 

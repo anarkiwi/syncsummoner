@@ -14,13 +14,13 @@ import time
 from pathlib import Path
 
 import numpy as np
+from pyavermedia.recorder import MJPEG, RAW_422, Recorder
+from pyavermedia.stored import captures
 from tqdm import tqdm
 
 from syncsummoner.device.link import Link
 from syncsummoner.device.playout import LoopPlayer
-from syncsummoner.device.recorder import MJPEG, RAW_422, Recorder
 from syncsummoner.device.session import Session
-from syncsummoner.device.stored import captures
 from syncsummoner.device.transport import Transport
 
 HOST, W, H, FPS = "pi@videopi.finf", 1920, 1080, 30.0

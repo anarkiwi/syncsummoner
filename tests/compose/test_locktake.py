@@ -7,14 +7,15 @@ import types
 
 import numpy as np
 import pytest
+from pyavermedia import v4l2rec
+from pyavermedia.v4l2rec import FRAME
 
 from syncsummoner.compose import evidence as ev
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import locktake as LT
 from syncsummoner.compose import session as SS
-from syncsummoner.device import loadtimes, v4l2rec
+from syncsummoner.device import loadtimes
 from syncsummoner.device.profile import PARAM_MAX, ParamSpec
-from syncsummoner.device.v4l2rec import FRAME
 from syncsummoner.device import wire as W
 from syncsummoner.device.wire import Echoes, Poller, Sender
 from syncsummoner.probe import decoded

@@ -1,6 +1,7 @@
 """Hardware layer: transport, measurement session, capture, playout and source link."""
 
-from .capture import Capture, CaptureError
+from pyavermedia.capture import Capture, CaptureError
+
 from .link import Link, LinkError
 from .playout import LoopPlayer, Playout, PlayoutError, to_fb565
 from .profile import (

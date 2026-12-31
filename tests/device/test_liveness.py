@@ -8,8 +8,8 @@ import subprocess
 import cv2
 import numpy as np
 import pytest
+from pyavermedia.capture import structured
 
-from syncsummoner.device.capture import structured
 from syncsummoner.device.recorder import TakeReport, held, inspect_take
 
 SIZE = (360, 640)

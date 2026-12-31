@@ -746,7 +746,7 @@ def test_a_row_names_the_clip_frame_it_shows_and_old_rows_name_none():
 
 def deduplicated_pair(tmp_path, name, shades):
     """An old take of ``shades`` and the same take deduplicated, beside each other."""
-    from syncsummoner.device.v4l2rec import sidecar  # pylint: disable=import-outside-toplevel
+    from pyavermedia.v4l2rec import sidecar  # pylint: disable=import-outside-toplevel
     from syncsummoner.probe.dedupe import dedupe  # pylint: disable=import-outside-toplevel
     from tests import takes  # pylint: disable=import-outside-toplevel
 

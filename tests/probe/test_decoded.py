@@ -8,8 +8,8 @@ import subprocess
 
 import numpy as np
 import pytest
+from pyavermedia.v4l2rec import FRAME, sidecar
 
-from syncsummoner.device.v4l2rec import FRAME, sidecar
 from syncsummoner.probe import decoded as D
 from syncsummoner.probe.patterns import burn_timecode
 

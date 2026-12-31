@@ -16,6 +16,9 @@ from typing import Any, Callable, Iterable, NamedTuple, Sequence
 
 import cv2
 import numpy as np
+from pyavermedia.capture import structured
+from pyavermedia.diagnostics import USB3_MBPS, list_formats, parse_formats, usb_speed
+from pyavermedia.recorder import MJPEG, Recorder, RecorderError
 from pyvmancer.const import ROUTE_HDMI_IN
 from pyvmancer.const import ParamKind as Control
 from pyvmancer.const import param_kind
@@ -28,13 +31,11 @@ from syncsummoner.probe.patterns import generate, read_state_index, state_index_
 from syncsummoner.program.content import ContentError, bitstream_digest, declaration_digest, resolve
 from syncsummoner.progress import LOG, stage
 
-from .capture import structured
 from .declared import default_library
 from .host import DEFAULT_HOST, HostCommandError, Runner, ssh_runner
 from .link import DEFAULT_BLANK, DEFAULT_PLAYER_PID, UNBLANK, Link
 from .playout import LoopPlayer
 from .profile import ParamKind
-from .recorder import MJPEG, Recorder, RecorderError, require_ffmpeg
 from .transport import transmitting
 
 CURSOR_BLINK = "/sys/class/graphics/fbcon/cursor_blink"
@@ -44,8 +45,6 @@ FB_DEPTH = "/sys/class/graphics/fb0/bits_per_pixel"
 DRM_CARD = "/dev/dri/card1"
 #: The depth :func:`~syncsummoner.device.playout.to_fb565` packs frames at.
 FB_BPP = 16
-#: SuperSpeed, below which the card offers only SD uncompressed modes.
-USB3_MBPS = 5000
 PASSTHRU = "Passthru"
 #: Colour of a bar from which of R, G, B it carries.
 BAR_NAMES = {
@@ -64,7 +63,6 @@ FIELD_ROWS = (0.55, 0.95)
 #: Field comparison size for averaging out RGB565 dithering and chroma subsampling.
 FIELD_SIZE = (96, 24)
 KMS_CRTC = re.compile(r"Crtc \d+ \(\d+\) (\d+)x(\d+)@([\d.]+)")
-V4L2_FORMAT = re.compile(r"(?:Compressed|Raw)\s*:\s*(\S+)\s*:.* : ([\dx ]+)$")
 
 
 class Format(NamedTuple):
@@ -79,35 +77,6 @@ class Format(NamedTuple):
 def _check(check: str, ok: bool, detail: str, fix: str) -> Finding:
     """A finding whose ``fix`` is kept only when it failed."""
     return Finding(check, bool(ok), detail, "" if ok else fix)
-
-
-def list_formats(node: str, *, ffmpeg: str = "ffmpeg") -> str:
-    """What ffmpeg's v4l2 demuxer says the card offers; it reports on stderr."""
-    argv = [require_ffmpeg(ffmpeg), "-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", node]
-    return subprocess.run(argv, check=False, capture_output=True, text=True).stderr
-
-
-def parse_formats(listing: str) -> dict[str, set[str]]:
-    """Frame sizes the card offers per pixel format, from a ``-list_formats`` listing."""
-    offered: dict[str, set[str]] = {}
-    for match in map(V4L2_FORMAT.search, listing.splitlines()):
-        if match:
-            offered.setdefault(match[1], set()).update(match[2].split())
-    return offered
-
-
-def usb_speed(sysfs: Path, node: str) -> int | None:
-    """Link speed in Mbit/s of the USB device carrying a video node's function.
-
-    The nearest ``speed`` above the interface is the video function's own; a hub
-    built into the card for its other functions sits further up and is not read.
-    """
-    path = (sysfs / "class/video4linux" / Path(node).name / "device").resolve()
-    for parent in (path, *path.parents):
-        speed = parent / "speed"
-        if speed.is_file():
-            return int(float(speed.read_text().strip()))
-    return None
 
 
 def bar_channels(frame: np.ndarray) -> np.ndarray:
@@ -157,7 +126,7 @@ def field_yuv(frame: np.ndarray) -> np.ndarray:
 
 def last_frame(path: str | Path, width: int, height: int, *, ffmpeg: str = "ffmpeg") -> np.ndarray | None:
     """A frame from the end of an MJPEG take, as RGB float32 in ``[0, 1]``."""
-    from .stored import captures  # pylint: disable=import-outside-toplevel
+    from pyavermedia.stored import captures  # pylint: disable=import-outside-toplevel
 
     with captures(path, from_end_s=0.5, ffmpeg=ffmpeg) as source:
         argv = [ffmpeg, "-loglevel", "error", *source]

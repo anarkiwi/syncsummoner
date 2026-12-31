@@ -153,7 +153,7 @@ def _measure(session, capture, args, *, program, specs, firmware, rng):
 
 def _probe_hardware(args: argparse.Namespace, rng, specs_by_program: dict) -> tuple[list, Any]:
     """Measure every requested program on the rig, resuming whatever is stored."""
-    from syncsummoner.device.capture import Capture
+    from pyavermedia.capture import Capture
     from syncsummoner.device.session import Session
     from syncsummoner.device.transport import Transport
     from syncsummoner.probe.store import ResultStore
@@ -225,7 +225,7 @@ def _probe_cmd(args: argparse.Namespace) -> int:
 def _refit_cmd(args: argparse.Namespace) -> int:
     """Fit profiles from an archived run, with no device and no rig time."""
     from syncsummoner import aesthetics
-    from syncsummoner.device.recorder import require_ffmpeg
+    from pyavermedia.recorder import require_ffmpeg
     from syncsummoner.naming import profile_path, slug
     from syncsummoner.probe.archive import FrameArchive
     from syncsummoner.probe.fit import save_measurements, save_profile
@@ -311,7 +311,8 @@ def _harvest_cmd(args: argparse.Namespace) -> int:
     """Drive a whole-library native frame archive run against the rig."""
     from syncsummoner.compose.render import SESSION_FORMATS
     from syncsummoner.device.playout import LoopPlayer
-    from syncsummoner.device.recorder import FFV1, Recorder, require_ffmpeg
+    from pyavermedia.recorder import FFV1, require_ffmpeg
+    from syncsummoner.device.recorder import Recorder
     from syncsummoner.device.transport import Transport
     from syncsummoner.probe.archive import FrameArchive
     from syncsummoner.probe.harvest import HarvestConfig, harvest, read_focus
@@ -497,7 +498,7 @@ def _lockcheck_cmd(args: argparse.Namespace) -> int:
     """Play a timecoded clip through the rig and judge the frame clock capture by capture."""
     from syncsummoner.compose import lockcheck as lockcheck_mod
     from syncsummoner.compose import render as render_mod
-    from syncsummoner.device.recorder import require_ffmpeg
+    from pyavermedia.recorder import require_ffmpeg
 
     require_ffmpeg()
     config = render_mod.RenderConfig.for_format(
@@ -531,7 +532,7 @@ def _render_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.compose import master as master_mod
     from syncsummoner.compose import render as render_mod
     from syncsummoner.compose.score import Score
-    from syncsummoner.device.recorder import require_ffmpeg
+    from pyavermedia.recorder import require_ffmpeg
 
     require_ffmpeg()
     score = Score.load(Path(args.score))

@@ -18,11 +18,11 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
+from pyavermedia.stored import captures
 from pyvmancer.const import ROUTE_HDMI_IN
 
 from syncsummoner import naming
 from syncsummoner.device.profile import ProgramProfile
-from syncsummoner.device.stored import captures
 from syncsummoner.device.transport import qualified
 from syncsummoner.device.recorder import (
     BlankTakeError,
@@ -334,7 +334,7 @@ def _attempt(
         judged = judge_take(out, clip=clip, config=config, program=program)
         chroma.judge(out, clip, config, lead=layout.lead)
     except LockError as err:
-        from syncsummoner.device.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+        from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
 
         lost = int(np.clip(np.diff(read_log(out)["sequence"]) - 1, 0, None).sum())
         if lost:
@@ -406,7 +406,7 @@ def render_played(
     owned = rig is None
     rig = open_rig(config, capture=False) if owned else rig
     if recorder is None:
-        from syncsummoner.device.recorder import Recorder
+        from pyavermedia.recorder import Recorder
 
         recorder = Recorder(width=config.width, height=config.height, fps=config.fps)
     autos = plan_automation(score, profiles, fps=config.fps)
@@ -893,7 +893,7 @@ def open_rig(config: RenderConfig, *, capture: bool = True) -> Rig:
     """
     from syncsummoner.device.loadtimes import stall_guard  # pylint: disable=import-outside-toplevel
 
-    from syncsummoner.device import capture as capture_mod
+    from pyavermedia import capture as capture_mod
     from syncsummoner.device import link as link_mod
     from syncsummoner.device import playout as playout_mod
     from syncsummoner.device import session as session_mod
