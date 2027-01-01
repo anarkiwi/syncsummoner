@@ -9,9 +9,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from pyvidaesthetics.survival import SIGMA, critical_z, effective_samples, follow_z
 
 from syncsummoner import cli
-from syncsummoner.aesthetics.survival import SIGMA, critical_z, effective_samples, follow_z
 from syncsummoner.compose import locktake as LT
 from syncsummoner.compose import timecode
 from syncsummoner.compose.session import session_frames

@@ -13,11 +13,11 @@ import json
 from pathlib import Path
 
 import numpy as np
+from pyvidaesthetics import delta_e, ssim
 from pyvidcapturectl.timeline import pictures, scan
 from scipy.signal import correlate, correlation_lags
 from tqdm import tqdm
 
-from syncsummoner.aesthetics import delta_e, ssim
 from syncsummoner.probe.patterns import read_codes
 
 

@@ -16,9 +16,9 @@ from typing import Iterator, Sequence
 
 import cv2
 import numpy as np
+from pyvidaesthetics.levels import area_resize
+from pyvidaesthetics.survival import pearson
 
-from syncsummoner.aesthetics.levels import area_resize
-from syncsummoner.aesthetics.survival import pearson
 from syncsummoner.device.profile import ProgramStyle
 from syncsummoner.probe import patterns
 
@@ -63,7 +63,7 @@ LINEARITY_MIN = 0.5
 SHIFT_PX = 1.0
 LOG_SCALE_MIN = 0.02
 ROTATION_MIN = np.deg2rad(2.0)
-#: Above the chain's own chroma demodulation error, measured at ~11 degrees on five programs.
+#: Reject hue shifts consistent with chroma demodulation error.
 HUE_ROTATION_MIN = np.deg2rad(20.0)
 TEXTURE_CORR_MIN = 0.2
 #: Log-polar grid, half a degree per angular bin.

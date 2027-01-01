@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 import numpy as np
+from pyvidaesthetics.survival import critical_z as critical
 
-from syncsummoner.aesthetics.survival import critical_z as critical
 from syncsummoner.compose import frameline
 from syncsummoner.compose.matched import Regime, fisher_z, frame_change, matched_change, tail_p
 from syncsummoner.device.wire import Received
@@ -82,10 +82,9 @@ def latches(
 ) -> np.ndarray:
     """``(n, 2)`` device frames each write takes effect between, inclusive, by command order alone.
 
-    The device latches a CC on the first frame tick after taking it: a count read before the send
-    bounds it below, a count asked for after the device took it (``bracket``'s end) above. A readback
-    first showing the written value, between counts read either side of it and of the read before,
-    pins it within those, when the value differs from the slot's before.
+    The device latches a CC at the next frame tick. Counts before the send and after
+    acknowledgement bound that tick. For a changed value, the last old and first new
+    readbacks tighten the interval.
     """
     lo = count_before(ticks, sends["t0_ns"]) + 1
     hi = np.where(np.isfinite(bracket[:, 1]), count_after(ticks, np.nan_to_num(bracket[:, 1])) + 1, UNBOUNDED)
@@ -324,7 +323,7 @@ LANDED = np.dtype(
 
 
 def taken(sends: np.ndarray, echo: np.ndarray | None) -> np.ndarray:
-    """``(n, 2)`` brackets on when the device took each write: its echo's, else the send interval's."""
+    """Bound each write by its echo interval, falling back to the send interval."""
     if echo is None:
         return np.c_[sends["t0_ns"], sends["t1_ns"]].astype(np.float64)
     return np.asarray(echo, dtype=np.float64).reshape(len(sends), 2)
@@ -486,8 +485,8 @@ def applied(
 def realized(rows: np.ndarray, start: Sequence[int], frames: int) -> np.ndarray:
     """The ``(frames, 12)`` parameter state in effect over clip frames ``0..frames-1``.
 
-    Each slot holds ``start``, then each :data:`LANDED` row's sent value from the frame it took effect
-    on; a write landing before frame 0 holds from frame 0, and one never taken holds nowhere.
+    Each slot retains its initial value until a write lands. Writes before the clip
+    apply from the first frame. Ignore writes without a landing.
     """
     base = np.asarray(start, dtype=np.int64)
     out = np.repeat(base[None, :], int(frames), axis=0)
@@ -560,7 +559,7 @@ class Moved:
 
     @property
     def steps_needed(self) -> int:
-        """Steps at which the observed mean change would clear the bound; 0 if moved or none was seen."""
+        """Steps needed to clear the bound, or zero for movement or absent evidence."""
         if self.moved or not (np.isfinite(self.effect) and self.effect > 0 and np.isfinite(self.scatter)):
             return 0
         need = (self.critical * self.scatter / self.effect) ** 2

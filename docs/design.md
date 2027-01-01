@@ -15,15 +15,7 @@ processing driven by measured device behaviour plus musical structure.
 |---|---|---|
 | `pyvmancer` | `pyvmancer` (unchanged) | hardware transport — MIDI CC, USB CDC serial, program load |
 | `vmlab` | `syncsummoner` | the project: probe, profile, compose, render, CLI |
-| `vjasthetic` | `syncsummoner.aesthetics` | perceptual metrics library, extraction-ready |
-
-Two things change shape beyond the rename:
-
-1. `syncsummoner` absorbing the lab role means the probe subsystem is no longer a
-   sibling tool that hands off artifacts across a process boundary — it is a
-   first-class subcommand sharing the device layer with the renderer.
-2. `vjasthetic` becoming an internal package means the extraction seam has to be
-   built deliberately *now*, or pulling it out later becomes a rewrite.
+| `vjasthetic` | `pyvidaesthetics` | perceptual metrics and segmentation |
 
 ---
 
@@ -50,48 +42,22 @@ syncsummoner/
     planner.py       # search over profile -> score
     score.py         # timeline IR + serialization
     render.py        # offline capture passes
-  aesthetics/        # <- former vjasthetic
-    __init__.py      # THE public API; nothing else is imported elsewhere
-    channels.py      # Gabor / steerable pyramid energy
-    spectrum.py      # 1/f slope, fractal dimension
-    motion.py        # optical flow, temporal statistics
-    dynamics.py      # periodicity, winding number, stability class
-    surprisal.py     # predictive model -> IC, entropy
-    sync.py          # AV alignment measures
-    score.py         # weighted aggregate facade
-    py.typed
+  aesthetics/        # compatibility imports and CLI for pyvidaesthetics
 ```
 
 ---
 
-## 2. The extraction seam
+## 2. Perceptual measurements
 
-The point of naming `aesthetics` a library-within-a-project is that it leaves
-cleanly later. That requires enforcement, not intent.
+[pyvidaesthetics](https://github.com/anarkiwi/pyvidaesthetics) owns the
+array metrics, flash analysis, clip descriptors, novelty curves and structural
+segmentation. Syncsummoner supplies RGB float32 frames in [0, 1], audio features
+and timing. It selects stimuli, records the analyzer version, evaluates take
+quality and decides how to respond to flash risk. Compare profiles measured
+with the same analyzer version or replay their archived inputs.
 
-1. **`aesthetics` imports nothing from `syncsummoner.*`.** Enforced in CI with an
-   `import-linter` forbidden contract, not by discipline.
-2. **Plain data at the boundary.** Frames in as `np.ndarray (H, W, 3) float32 in
-   [0, 1]`; audio as `(samples,) float32` plus `sr: int`. No `Frame` wrapper, no
-   device handles, no profile objects. Every dataclass it returns is defined
-   inside `aesthetics`.
-3. **Pure and seeded.** No I/O except an explicit `aesthetics.io` shim that the
-   rest of the project does not use. RNG passed in, never module-global.
-4. **Own dependency group** in `pyproject.toml` as
-   `[project.optional-dependencies] aesthetics = [...]`. Extraction becomes a
-   `git filter-repo` plus a `pyproject` rename, not a dependency untangling
-   exercise.
-5. **Facade discipline.** `syncsummoner` only ever calls
-   `from syncsummoner import aesthetics` and touches names re-exported in
-   `__init__.py`. That file is literally the future public API — treat breaking
-   it as a version bump today.
-6. **Independent version string.** `aesthetics.__version__`, recorded into every
-   measurement record. Metrics evolve; without this, profiles measured across
-   versions silently become incomparable and the planner optimizes against noise.
-7. **Own tests** under `tests/aesthetics/` with zero hardware fixtures, plus
-   `python -m syncsummoner.aesthetics score clip.mp4` as a standalone entry
-   point. If that command works with the device layer uninstalled, the seam is
-   real.
+The legacy `syncsummoner.aesthetics` imports and module CLI delegate to the
+installed package. The isolated Docker target checks them without rig software.
 
 ---
 
@@ -337,28 +303,17 @@ syncsummoner screen final.mp4
 syncsummoner lockcheck source.mkv --take lockcheck.mkv [--program NAME]
 ```
 
-Standalone library entry point, which doubles as a seam test:
-
-```
-python -m syncsummoner.aesthetics score clip.mp4
-```
+Run the analyzer offline with `pyvidaesthetics score clip.mp4` or
+`pyvidaesthetics flash clip.mp4`.
 
 ---
 
-## 7. Migration checklist
+## 7. Analyzer upgrades
 
-1. `git mv vmlab syncsummoner`; `git mv syncsummoner/vjasthetic syncsummoner/aesthetics`.
-2. Update `pyproject.toml`: project name, script entry point, add the
-   `aesthetics` optional-dependency group.
-3. Add `aesthetics/__init__.py` as an explicit re-export list; route every call
-   site in `syncsummoner` through it and fix what breaks.
-4. Add the `import-linter` contract forbidding `syncsummoner.aesthetics` ->
-   `syncsummoner.*`; wire into CI.
-5. Add `aesthetics.__version__`; stamp it into `ProgramProfile` and every
-   measurement record. Add a `--rescore` path so existing captures can be
-   re-analyzed under a new analyzer version rather than discarded.
-6. Add `tests/aesthetics/` and a CI job that installs only the aesthetics extra
-   and runs them. That job failing is the early warning that the seam has leaked.
+Record `pyvidaesthetics.__version__` alongside measurements. Re-score archived
+frames using the same version when comparing profiles. Check the legacy
+imports with the isolated `test-aesthetics` Docker target. The algorithm
+tests live with the [metrics package](https://github.com/anarkiwi/pyvidaesthetics).
 
 ---
 

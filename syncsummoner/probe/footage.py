@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import pyvidaesthetics as aesthetics
 from scipy import sparse
 from scipy.optimize import linprog
 
-from syncsummoner import aesthetics
 from syncsummoner.device.recorder import INSPECT_SIZE
 from syncsummoner.probe import decoded
 

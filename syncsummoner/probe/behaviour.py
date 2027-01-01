@@ -16,8 +16,8 @@ from typing import Any, NamedTuple
 
 import cv2  # pylint: disable=no-member  ; cv2 is a compiled extension pylint cannot introspect
 import numpy as np
+from pyvidaesthetics.structure import pointwise_r2
 
-from syncsummoner.aesthetics.structure import pointwise_r2
 from syncsummoner.probe import codeframes
 from syncsummoner.probe.archive import GAP
 from syncsummoner.probe.harvest import HarvestConfig, stimulus_loop

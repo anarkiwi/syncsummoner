@@ -1,7 +1,6 @@
 """Probe: stimulus generation, sweep plans, measurement, simulation, profile fitting.
 
-Nothing here imports :mod:`syncsummoner.aesthetics` at module scope; the analyzer is
-injected, so a probe run can be re-scored under a different metrics version.
+Probe runs accept an analyzer so measurements can be re-scored under a different metrics version.
 """
 
 from syncsummoner.probe import archive, codeframes, fit, harvest, patterns, plans, replay, runner, sim, store

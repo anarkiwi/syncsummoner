@@ -11,10 +11,9 @@ from dataclasses import dataclass, field
 from typing import Mapping
 
 import numpy as np
+from pyvidaesthetics.temporal import frame_change
 from scipy.special import ndtri_exp  # pylint: disable=no-name-in-module
 from scipy.stats import chi2
-
-from syncsummoner.aesthetics.temporal import frame_change
 
 __all__ = [
     "Regime",

@@ -133,7 +133,7 @@ def _link(args: argparse.Namespace):
 
 def _measure(session, capture, args, *, program, specs, firmware, rng):
     """Records from every configured plan for one program."""
-    from syncsummoner import aesthetics
+    import pyvidaesthetics as aesthetics
     from syncsummoner.probe import plans, runner
 
     records = []
@@ -194,7 +194,7 @@ def _probe_hardware(args: argparse.Namespace, rng, specs_by_program: dict) -> tu
 
 
 def _probe_cmd(args: argparse.Namespace) -> int:
-    from syncsummoner import aesthetics
+    import pyvidaesthetics as aesthetics
     from syncsummoner.probe import plans, sim
     from syncsummoner.probe.fit import fit_profile, save_measurements, save_profile
 
@@ -223,7 +223,7 @@ def _probe_cmd(args: argparse.Namespace) -> int:
 
 def _refit_cmd(args: argparse.Namespace) -> int:
     """Fit profiles from an archived run, with no device and no rig time."""
-    from syncsummoner import aesthetics
+    import pyvidaesthetics as aesthetics
     from pyvidcapturectl.recorder import require_ffmpeg
     from syncsummoner.naming import profile_path, slug
     from syncsummoner.probe.archive import FrameArchive

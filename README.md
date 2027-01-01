@@ -14,11 +14,12 @@ pip install syncsummoner            # full harness
 pip install "syncsummoner[audio]"   # adds librosa for audio features
 ```
 
-The perceptual metrics library is usable on its own, with no device stack:
+Install the perceptual metrics library on its own for offline analysis.
 
 ```sh
-pip install "syncsummoner[aesthetics]"
-python -m syncsummoner.aesthetics score clip.mp4
+pip install pyvidaesthetics
+pyvidaesthetics score clip.mp4
+pyvidaesthetics flash clip.mp4
 ```
 
 ## Use
@@ -95,7 +96,7 @@ run. In Docker, use a writable working directory and `/venv/bin/gateburner`.
 | `syncsummoner.device` | pyvmancer transport, session discipline, capture, playout |
 | `syncsummoner.probe` | stimulus battery, sweep plans, runner, frame archive, offline replay, GHDL simulation, profile fitting |
 | `syncsummoner.compose` | audio and video features, gesture vocabulary, planner, score IR, render |
-| `syncsummoner.aesthetics` | perceptual metrics; imports nothing from the rest, extraction-ready |
+| [pyvidaesthetics](https://github.com/anarkiwi/pyvidaesthetics) | perceptual metrics, flash analysis and novelty detection |
 
 ## Docs
 
@@ -123,8 +124,7 @@ docker build --target test-aesthetics -t ss-aes . && docker run --rm ss-aes
 docker build -f Dockerfile.gpu -t syncsummoner:gpu .        # Vulkan archive decoding (docs/workflow.md)
 ```
 
-The `test-aesthetics` target installs only the aesthetics extra. It failing is
-the early warning that the extraction seam has leaked.
+The `test-aesthetics` target checks the legacy metrics imports and CLI without device dependencies.
 
 The `runtime`, `lint` and `test` images build on the `hdl` target, which carries
 the HDL tools and upstream sources the program model reads.

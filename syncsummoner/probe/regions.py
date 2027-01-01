@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 import numpy as np
+from pyvidaesthetics.survival import LEADS, SIGMA, critical_z, effective_samples
 from scipy.stats import qmc
 
-from syncsummoner.aesthetics.survival import LEADS, SIGMA, critical_z, effective_samples
 from syncsummoner.compose.locktake import PLAN
 from syncsummoner.device.profile import PARAM_COUNT, snap_toggles
 from syncsummoner.probe.locked import Chunk, SweepError, staggered

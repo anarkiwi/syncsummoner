@@ -18,7 +18,10 @@ OpenCV decodes BGR. Convert at the boundary. `aesthetics` never sees BGR.
 `pyavermedia.capture` decodes the card’s uncompressed `YUYV` 4:2:2 frames.
 See [hardware.md](hardware.md) for the recording formats.
 
-## `syncsummoner.aesthetics`
+## `pyvidaesthetics`
+
+The compatibility path `syncsummoner.aesthetics` resolves to the same exported types.
+Analyzer 0.4 uses float32 measurement arrays. Preserve version provenance when comparing profiles.
 
 ```python
 gabor_bank(*, n_orientations=4, n_scales=5, ksize=31) -> np.ndarray      # (S, O, ksize, ksize) float32

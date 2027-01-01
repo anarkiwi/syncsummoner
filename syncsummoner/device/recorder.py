@@ -268,7 +268,7 @@ def inspect_take(
     :func:`~pyavermedia.capture.structured` applies; whether the take
     moves is :func:`held`. ``start_s`` skips a lead-in.
     """
-    from syncsummoner.aesthetics.levels import LUMA_709  # keeps scipy off the device import path
+    from pyvidaesthetics.levels import LUMA_709  # keeps scipy off the device import path
 
     width, height = INSPECT_SIZE
     with captures(path, start_s=start_s, ffmpeg=ffmpeg) as source:
