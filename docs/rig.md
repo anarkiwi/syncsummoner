@@ -188,3 +188,58 @@ adding or removing the switcher. Use a direct path for reference measurements.
 commands, including preview, cut, recording and Ethernet configuration.
 Specify --host on each Ethernet command. Omitting it selects USB for live
 controls. Network configuration requires the USB link.
+
+### ATEM program capture
+
+With an idle Mini Pro ISO on a private LAN, use
+`syncsummoner device atem capture --host "$ATEM" --seconds 30 take.mkv`.
+This records H.264 program video via an FFmpeg SRT listener on UDP 9000.
+Allow incoming traffic from the switcher. Save the current streaming preset
+before testing. Capture temporarily changes the destination and requires an
+empty stream key. Check the idle destination after any interrupted session.
+
+For a paired test from the checkout, connect Pi HDMI through Videomancer
+Passthru to input 1. Set the ATEM program to input 1 at 1080p30 with both
+keyers and fade to black off. Use an idle Pi with kmsplay installed in the
+rig directory and a fresh output directory name for each run.
+
+```sh
+python -m tools.atemchart atem-chart.mkv
+scp atem-chart.mkv pi@videopi:/dev/shm/syncsummoner/
+python -m tools.atemtrial --host "$ATEM" --usb /dev/video0 paired
+python -m tools.atemcompare paired/srt.mkv paired/usb.mkv \
+  --frames 900 --align-id 400 --samples 30 --out paired/compare.json
+```
+
+Omit --usb for SRT alone. Add --cycle to load Colorbars and Derez, play
+once under Derez, restore Passthru and play again. This changes the live
+program. Effects may obscure the bottom eight rows carrying the source ID.
+Inspect the recovered clip separately from the whole file. Keep the V4L2
+sidecar beside its MKV to reconstruct repeated captures. Compare against
+atem-chart.mkv as the second argument for end-to-end image measurements.
+Registration estimates one translation on the selected ID and scores only
+the overlap. File timing includes receiver start skew and cannot establish
+absolute latency.
+
+#### Mini Pro ISO measurements at 1080p30
+
+The 30-second chart contains 900 numbered frames. In paired tests using a
+480 Mbps USB link, these counts exclude the player's initial and final holds.
+
+| Program | SRT H.264 4:2:0 distinct IDs | USB MJPEG 4:2:2 distinct IDs |
+| --- | ---: | ---: |
+| Passthru | 900 | 898 |
+| Passthru after Colorbars and Derez | 900 | 898 |
+
+Both paths repeated ID zero once. USB missed IDs 270 and 720 at the start
+of checkerboard and scrolling zone plate in both tests. V4L2 timestamps
+jumped 64–68 ms with consecutive sequence numbers and no error flags.
+Both receivers stayed open throughout the two-minute cycle. These tests
+do not isolate USB performance with the SRT encoder idle.
+
+In separate Ethernet runs, requesting 9 and 18 Mbit/s produced similar
+42-second files (about 33 MB each). Against the decoded chart, mean SSIM
+over 30 evenly spaced IDs was 0.911 and 0.910 respectively after accounting
+for a three-pixel shift right across the chain. Both runs recovered every
+source ID. Use SRT for numbered program takes. Keep a direct capture path
+for reference measurements and 4K. The campaign recorder still uses V4L2.
