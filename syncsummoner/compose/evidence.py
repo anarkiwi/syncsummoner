@@ -49,7 +49,7 @@ class FrameTimes:
 
     def at(self, frame: int | np.ndarray) -> np.ndarray:
         """When ``frame`` started."""
-        return self.origin + np.asarray(frame, dtype=np.float64) * self.period
+        return frameline.boundary(self.origin, frame, self.period)
 
     def frame_of(self, t_ns: float | np.ndarray) -> np.ndarray:
         """The frame whose start lies nearest ``t_ns``."""
@@ -58,7 +58,7 @@ class FrameTimes:
 
 def frame_times(found: Any) -> FrameTimes:
     """Frame start times from an attribution: its frame line, clip frame 0 at ``frame0_ns``."""
-    return FrameTimes(lead=int(found.lead), origin=float(found.frame0_ns), period=float(found.period_ns))
+    return FrameTimes(lead=int(found.lead), origin=found.frame0_ns, period=float(found.period_ns))
 
 
 #: A device frame no event bounds.

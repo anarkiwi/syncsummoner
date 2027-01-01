@@ -361,7 +361,7 @@ def test_a_run_the_flips_cannot_number_is_left_out_and_the_take_kept_when_the_cl
     def refused(*_a, **_k):
         raise L.LockError("numbered 0 ways")
 
-    monkeypatch.setattr(L, "_bridge", refused)
+    monkeypatch.setattr("pyvidcapturectl.attribution._bridge", refused)
     found = attribute(played)
     assert (
         found.complete

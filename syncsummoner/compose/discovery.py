@@ -3,12 +3,10 @@
 from pathlib import Path
 
 import numpy as np
-from scipy.spatial import cKDTree
-from scipy.spatial.distance import cdist, pdist
+from pyvidaesthetics.exploration import farthest_first, repeat_errors, repeat_priority, score
 from sklearn.ensemble import ExtraTreesRegressor
 
 from syncsummoner.compose.forecast import Trace, load_trace
-from syncsummoner.progress import track
 
 
 def propose(states: np.ndarray, calibration: np.ndarray, count: int) -> np.ndarray:
@@ -20,14 +18,7 @@ def propose(states: np.ndarray, calibration: np.ndarray, count: int) -> np.ndarr
         raise ValueError("settings must be distinct")
     model = ExtraTreesRegressor(random_state=0).fit(states[:n], calibration)
     predicted = model.predict(states[n:]).reshape(len(states) - n, -1)
-    nearest = cdist(predicted, calibration, "cityblock").min(axis=1)
-    selected = np.empty(count, dtype=int)
-    for i in track(range(count), desc="predicted settings", unit="setting"):
-        j = nearest.argmax()
-        selected[i] = j + n
-        np.minimum(nearest, np.abs(predicted - predicted[j]).sum(axis=1), out=nearest)
-        nearest[j] = -1
-    return selected
+    return farthest_first(predicted, calibration, count) + n
 
 
 def _panel(trace: Trace, period: int, guard: int):
@@ -41,25 +32,6 @@ def _panel(trace: Trace, period: int, guard: int):
     if not np.isfinite(changes).all() or not np.all(changes[:, :, :, 0] == changes[0, :, :, 0]):
         raise ValueError("expected complete repeated input motion at every phase")
     return states, changes[:, :, :, 1:].reshape(len(states), -1)
-
-
-def score(first, repeat, prefix, additions):
-    """Score independent repeat responses, in mean absolute digital levels."""
-    chosen = np.r_[np.arange(prefix), additions]
-    width = repeat.shape[1]
-    distances = cdist(repeat, first[chosen], "cityblock") / width
-    matches = distances[additions]
-    diagonal = np.arange(len(additions)), np.arange(prefix, len(chosen))
-    errors = matches[diagonal]
-    matches[diagonal] = np.inf
-    return {
-        "additions": additions.tolist(),
-        "diversity": float(pdist(repeat[chosen], "cityblock").mean() / width),
-        "novelty": float(distances[additions, :prefix].min(axis=1).mean()),
-        "coverage_error": float(distances.min(axis=1).mean()),
-        "repeat_error": float(errors.mean()),
-        "identified": int(np.count_nonzero(errors < matches.min(axis=1))),
-    }
 
 
 def _aligned(paths, period, guard):
@@ -88,34 +60,6 @@ def _aligned(paths, period, guard):
             raise ValueError("repeat must cover the same distinct settings")
         rows.append(repeated[[lookup[v] for v in vectors]])
     return base.program, states, rows
-
-
-def repeat_priority(first, second=None):
-    """Rank isolated responses or, after two loads, observed disagreements."""
-    if second is None:
-        distance, _ = cKDTree(first).query(first, k=2, p=1)
-        risk = distance[:, 1] / first.shape[1]
-    else:
-        risk = np.abs(first - second).mean(axis=1)
-    return np.argsort(-risk, kind="stable")
-
-
-def repeat_errors(loads, selected, *, paired):
-    """Evaluate selected revisits and the exact expected MAE of uniform revisits."""
-    a, b, c, test = loads
-    original = (a + b) / 2 if paired else a
-    median = np.median([a, b, c], axis=0)
-    before = np.abs(original - test).mean(axis=1)
-    after = np.abs(median - test).mean(axis=1)
-    gain = before - after
-    return {
-        "baseline": float(before.mean()),
-        "uniform": float(before.mean() - len(selected) / len(gain) * gain.mean()),
-        "selective": float(before.mean() - gain[selected].sum() / len(gain)),
-        "all": float(after.mean()),
-        "improved": int(np.sum(gain[selected] > 0)),
-        "worsened": int(np.sum(gain[selected] < 0)),
-    }
 
 
 def repeats(first: Path, second: Path | None, *, period: int, guard: int, count: int, audit=()):

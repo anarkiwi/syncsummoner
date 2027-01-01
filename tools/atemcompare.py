@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 from pyvidaesthetics import delta_e, ssim
+from pyvidcapturectl import Synchronizer
 from pyvidcapturectl.timeline import pictures, scan
 from scipy.signal import correlate, correlation_lags
 from tqdm import tqdm
@@ -65,18 +66,20 @@ def overlap(output, reference, offset):
 
 def compare(srt, reference, *, strip_px, samples, align_id=None):
     """Align by unambiguous source IDs and score matching full-resolution RGB pictures."""
-    ids = sorted(srt.positions.keys() & reference.positions.keys(), key=srt.positions.get)
+    alignment = Synchronizer.align_videos(reference, srt)
+    ids = alignment.ids
     report = {"matched": len(ids), "scored": 0}
     if not ids:
         return report
     if srt.size != reference.size:
         raise ValueError("different video sizes, cannot compare native pixels")
-    left = [srt.positions[i] for i in ids]
-    right = [reference.positions[i] for i in ids]
-    if np.any(np.diff(right) <= 0):
-        raise ValueError("matched IDs have conflicting order, check the source and --frames")
+    left = alignment.recording_indices
+    right = alignment.reference_indices
     offsets = srt.times_ms[left] - reference.times_ms[right]
     report.update(
+        drift_ppm=alignment.drift_ppm,
+        clocks=alignment.clocks,
+        reference_coverage=alignment.confidence,
         first_id=ids[0],
         last_id=ids[-1],
         srt_minus_reference_ms={

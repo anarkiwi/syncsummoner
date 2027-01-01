@@ -18,10 +18,22 @@ OpenCV decodes BGR. Convert at the boundary. `aesthetics` never sees BGR.
 `pyavermedia.capture` decodes the card’s uncompressed `YUYV` 4:2:2 frames.
 See [hardware.md](hardware.md) for the recording formats.
 
+## `pyvidcapturectl`
+
+Capture 0.1.1 provides the frame clock, strip anchors, recovery and attribution.
+Syncsummoner supplies trusted intervals from the wire log and stores the resulting
+picks with its take. Keep absolute timestamps in integer nanoseconds. The clock
+fit uses float32 offsets around an integer baseline. Recompute picks from the
+original logs when comparing frame boundaries across versions. Seeded 1/f noise
+also uses float32 samples, so keep archived stimuli for exact replay.
+
+See the [synchronization guide](https://github.com/anarkiwi/pyvidcapturectl/blob/main/docs/synchronization.md)
+for the evidence required by each alignment method.
+
 ## `pyvidaesthetics`
 
 The compatibility path `syncsummoner.aesthetics` resolves to the same exported types.
-Analyzer 0.4 uses float32 measurement arrays. Preserve version provenance when comparing profiles.
+Analyzer 0.5 uses float32 measurement arrays, including response distances. Preserve version provenance when comparing profiles.
 
 ```python
 gabor_bank(*, n_orientations=4, n_scales=5, ksize=31) -> np.ndarray      # (S, O, ksize, ksize) float32

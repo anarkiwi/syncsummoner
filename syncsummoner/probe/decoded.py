@@ -20,6 +20,7 @@ from typing import Any, Callable, Mapping
 
 import gateburner as gb
 import numpy as np
+from pyvidcapturectl.dedupe import ffprobe_for
 from pyvidcapturectl.storage import Stored, captures
 from pyvidcapturectl.v4l2rec import read_log, sidecar
 
@@ -167,12 +168,6 @@ def content_key(path: str | Path) -> str:
 def _stat(path: str | Path) -> list[int]:
     found = [Path(path).stat()] + ([sidecar(path).stat()] if sidecar(path).is_file() else [])
     return [v for s in found for v in (s.st_size, s.st_mtime_ns)]
-
-
-def ffprobe_for(ffmpeg: str) -> str:
-    """The ffprobe installed beside an ffmpeg."""
-    head, slash, tail = ffmpeg.rpartition("/")
-    return head + slash + tail.replace("ffmpeg", "ffprobe")
 
 
 def packets(path: str | Path, *, ffmpeg: str = "ffmpeg") -> tuple[np.ndarray, np.ndarray, Fraction, int]:

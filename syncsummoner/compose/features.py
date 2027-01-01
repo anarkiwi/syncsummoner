@@ -8,14 +8,26 @@ sequence. librosa is optional; scipy fallbacks cover every function.
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 import numpy as np
 import pyvidaesthetics as aesthetics
+from pyvidaesthetics import audio as audio_metrics
+from pyvidaesthetics.audio import AudioFeatures
+from pyvidaesthetics.audio import (  # pylint: disable=unused-import
+    band_spectrogram,
+    beat_track,
+    downbeat_times,
+    information_content,
+    phrase_bars,
+    phrases,
+    tempo_curve,
+    tempo_period,
+)
 from pyvidaesthetics.levels import chroma_rms
-from pyvidaesthetics.segmentation import Section, segment
+from pyvidaesthetics.segmentation import Section, segment  # pylint: disable=unused-import
 from pyvidaesthetics.segmentation import novelty, self_similarity  # pylint: disable=unused-import
 from scipy import signal
 from scipy.io import wavfile
@@ -31,34 +43,6 @@ except ImportError:
 
 EPS = 1e-12
 CV_BANDS = ((20.0, 120.0), (120.0, 600.0), (600.0, 3000.0), (3000.0, 12000.0))
-
-
-@dataclass(frozen=True, eq=False)
-class AudioFeatures:
-    """Musical structure of the track at the two control timescales."""
-
-    sr: int
-    duration: float
-    rate: float
-    tempo: float
-    times: np.ndarray
-    beats: np.ndarray
-    downbeats: np.ndarray
-    tempo_curve: np.ndarray
-    onset_strength: np.ndarray
-    onset_ic: np.ndarray
-    bands: np.ndarray
-    sections: tuple[Section, ...]
-
-    @property
-    def bar_duration(self) -> float:
-        """Median downbeat spacing, falling back to four beats at the estimated tempo."""
-        return float(np.median(np.diff(self.downbeats))) if self.downbeats.size > 1 else 4 * 60.0 / self.tempo
-
-    @property
-    def phrase_bars(self) -> int:
-        """Bars per phrase: the longest grid of whole bars most section boundaries fall on."""
-        return phrase_bars(self.sections, self.downbeats)
 
 
 @dataclass(frozen=True, eq=False)
@@ -134,96 +118,13 @@ def load_audio(path: str | Path, *, sr: int = 22050) -> tuple[np.ndarray, int]:
     return y.astype(np.float32), int(sr)
 
 
-def _spectrogram(y: np.ndarray, *, n_fft: int, hop: int) -> np.ndarray:
-    """Magnitude spectrogram as ``(bins, frames)``, zero-padded to at least one frame."""
-    if y.size < n_fft:
-        y = np.pad(y, (0, n_fft - y.size))
-    frames = np.lib.stride_tricks.sliding_window_view(y, n_fft)[::hop]
-    return np.abs(np.fft.rfft(frames * np.hanning(n_fft), axis=-1)).T
-
-
-def band_spectrogram(y: np.ndarray, *, n_fft: int = 2048, hop: int = 512, n_bands: int = 64) -> np.ndarray:
-    """Log-compressed spectrogram pooled into geometrically spaced bands, ``(n_bands, frames)``."""
-    mag = _spectrogram(y, n_fft=n_fft, hop=hop)
-    edges = np.unique(np.round(np.geomspace(1, mag.shape[0] - 1, n_bands + 1)).astype(int))
-    return np.log1p(np.add.reduceat(mag, edges[:-1], axis=0))
+def _onset_backend():
+    return None if librosa is None else librosa.onset.onset_strength
 
 
 def onset_strength(y: np.ndarray, sr: int, *, n_fft: int = 2048, hop: int = 512) -> np.ndarray:
     """Half-wave rectified spectral flux over log-compressed bands, normalized to unit peak."""
-    if librosa is not None:
-        env = librosa.onset.onset_strength(y=y, sr=sr, n_fft=n_fft, hop_length=hop)
-    else:
-        bands = band_spectrogram(y, n_fft=n_fft, hop=hop)
-        env = np.concatenate(([0.0], np.maximum(np.diff(bands, axis=1), 0.0).sum(axis=0)))
-    return (env / (env.max() + EPS)).astype(np.float64)
-
-
-def tempo_period(
-    env: np.ndarray,
-    rate: float,
-    *,
-    bpm_range: tuple[float, float] = (50.0, 200.0),
-    prior_bpm: float = 120.0,
-    prior_octaves: float = 1.0,
-) -> float:
-    """Autocorrelation tempo estimate in frames per beat, under a log-normal tempo prior."""
-    x = env - env.mean()
-    n = int(2 ** np.ceil(np.log2(max(4, 2 * x.size))))
-    ac = np.fft.irfft(np.abs(np.fft.rfft(x, n)) ** 2, n)[: x.size]
-    lags = np.arange(1, max(2, x.size))
-    bpm = 60.0 * rate / lags
-    ok = (bpm >= bpm_range[0]) & (bpm <= bpm_range[1])
-    if not ok.any():
-        return max(1.0, 60.0 * rate / prior_bpm)
-    prior = np.exp(-0.5 * (np.log2(bpm / prior_bpm) / prior_octaves) ** 2)
-    return float(lags[ok][np.argmax(ac[lags[ok]] * prior[ok])])
-
-
-def beat_track(env: np.ndarray, rate: float, *, period: float | None = None, tightness: float = 100.0):
-    """Ellis dynamic-programming beat tracker over the onset envelope; returns beat times and tempo."""
-    period = tempo_period(env, rate) if period is None else period
-    p = max(2, int(round(period)))
-    local = (env - env.mean()) / (env.std() + EPS)
-    cum = local.astype(np.float64).copy()
-    back = np.full(local.size, -1, dtype=np.int64)
-    offsets = np.arange(-2 * p, -(p // 2) + 1)
-    txwt = -tightness * np.log(-offsets / float(p)) ** 2
-    for i in range(local.size):
-        idx = offsets + i
-        ok = idx >= 0
-        if not ok.any():
-            continue
-        cand = txwt[ok] + cum[idx[ok]]
-        j = int(np.argmax(cand))
-        cum[i] = local[i] + cand[j]
-        back[i] = idx[ok][j]
-    beats: list[int] = []
-    i = int(np.argmax(cum))
-    while i >= 0:
-        beats.append(i)
-        i = int(back[i])
-    times = np.asarray(beats[::-1], dtype=np.float64) / rate
-    tempo = 60.0 / np.median(np.diff(times)) if times.size > 1 else 60.0 * rate / p
-    return times, float(tempo)
-
-
-def downbeat_times(beats: np.ndarray, env: np.ndarray, rate: float, *, meter: int = 4) -> np.ndarray:
-    """Beats on the metrical phase whose mean onset strength is greatest."""
-    if beats.size < meter:
-        return beats[:1]
-    idx = np.clip(np.round(beats * rate).astype(int), 0, env.size - 1)
-    strength = env[idx]
-    phase = int(np.argmax([strength[p::meter].mean() for p in range(meter)]))
-    return beats[phase::meter]
-
-
-def tempo_curve(beats: np.ndarray, times: np.ndarray, tempo: float) -> np.ndarray:
-    """Instantaneous tempo interpolated from inter-beat intervals onto a time grid."""
-    if beats.size < 2:
-        return np.full(times.size, tempo)
-    d = np.diff(beats)
-    return np.interp(times, beats[:-1] + d / 2, 60.0 / d)
+    return audio_metrics.onset_strength(y, sr, n_fft=n_fft, hop=hop, backend=_onset_backend())
 
 
 def band_envelopes(
@@ -244,15 +145,6 @@ def write_cv_wav(path: str | Path, bands: np.ndarray, sr: int) -> None:
     wavfile.write(str(path), int(sr), (np.clip(bands.T, -1.0, 1.0) * 32767).astype(np.int16))
 
 
-def information_content(
-    series: np.ndarray, *, rng: np.random.Generator, order: int = 3, n_bins: int = 16
-) -> np.ndarray:
-    """Causal information content of unit-peak onset strengths."""
-    return aesthetics.information_content(
-        series, rng=rng, order=order, n_bins=n_bins, edges=np.arange(1, n_bins) / n_bins
-    )
-
-
 def analyze_audio(
     y: np.ndarray,
     sr: int,
@@ -265,51 +157,18 @@ def analyze_audio(
     **segment_kw: Any,
 ) -> AudioFeatures:
     """Full audio analysis: beats, downbeats, tempo curve, sections, CV envelopes, onset surprisal."""
-    rate = sr / hop
-    env = onset_strength(y, sr, n_fft=n_fft, hop=hop)
-    times = np.arange(env.size) / rate
-    beats, tempo = beat_track(env, rate)
-    downs = downbeat_times(beats, env, rate, meter=meter)
-    beat_idx = np.clip(np.round(beats * rate).astype(int), 0, env.size - 1)
-    return AudioFeatures(
-        sr=sr,
-        duration=float(y.size / sr),
-        rate=rate,
-        tempo=tempo,
-        times=times,
-        beats=beats,
-        downbeats=downs,
-        tempo_curve=tempo_curve(beats, times, tempo),
-        onset_strength=env,
-        onset_ic=information_content(env[beat_idx], rng=rng, order=order),
+    return audio_metrics.analyze_audio(
+        y,
+        sr,
+        rng=rng,
+        hop=hop,
+        n_fft=n_fft,
+        meter=meter,
+        order=order,
         bands=band_envelopes(y, sr),
-        sections=segment(band_spectrogram(y, n_fft=n_fft, hop=hop), rate, **segment_kw),
+        backend=_onset_backend(),
+        **segment_kw,
     )
-
-
-def phrase_bars(sections: Sequence[Section], downbeats: np.ndarray) -> int:
-    """Bars per phrase: the longest grid of whole bars that most section boundaries fall on.
-
-    Each inner boundary is placed at its nearest downbeat; a phrase of ``p`` bars is a grid on
-    which more than half of them lie, counted from the first downbeat. One bar always qualifies.
-    """
-    inner = np.array([s.start for s in sections[1:]], dtype=np.float64)
-    if inner.size == 0 or np.size(downbeats) < 2:
-        return 1
-    at = np.abs(np.asarray(downbeats)[None, :] - inner[:, None]).argmin(axis=1)
-    found = [p for p in range(1, int(np.size(downbeats))) if 2 * int(np.count_nonzero(at % p == 0)) > at.size]
-    return max(found, default=1)
-
-
-def phrases(sections: Sequence[Section], downbeats: np.ndarray, bars: int) -> tuple[Section, ...]:
-    """Every section split at the phrase grid, keeping its label and destroy mark."""
-    marks = np.asarray(downbeats, dtype=np.float64)[:: max(1, int(bars))]
-    out = []
-    for section in sections:
-        cuts = marks[(marks > section.start) & (marks < section.end)]
-        edges = np.r_[section.start, cuts, section.end]
-        out += [replace(section, start=float(a), end=float(b)) for a, b in zip(edges[:-1], edges[1:])]
-    return tuple(out)
 
 
 def _information(frame: np.ndarray, prev: np.ndarray | None) -> tuple[np.ndarray, float, float]:
