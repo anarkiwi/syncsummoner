@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Multimedia :: Video",
 ]
 dependencies = [
-    "pyvidaesthetics>=0.5.0,<0.6",
+    "pyvidaesthetics[forecast]>=0.5.1,<0.6",
     "numpy>=1.24",
     "scipy>=1.11",
     "opencv-python-headless>=4.9",
@@ -33,14 +33,14 @@ dependencies = [
     "threadpoolctl>=3.1",
     "gateburner>=0.5.0,<0.6",
     "pyavermedia>=0.1.0,<0.2",
-    "pyvidcapturectl[all]>=0.1.1,<0.2",
+    "pyvidcapturectl[all]>=0.1.2,<0.2",
     "pyatemctl>=0.1.2,<0.2",
     "dd>=0.6",
     "python-sat>=1.8.dev16",
 ]
 
 [project.optional-dependencies]
-aesthetics = ["pyvidaesthetics>=0.5.0,<0.6"]
+aesthetics = ["pyvidaesthetics>=0.5.1,<0.6"]
 gpu = ["cupy-cuda12x[ctk]>=14"]
 audio = ["librosa>=0.10", "soundfile>=0.12"]
 
@@ -90,9 +90,6 @@ behaviour = true
 strict-roots = true
 strict-reasons = true
 vectorize = true
-
-[tool.pysayme.allow]
-"syncsummoner/compose/matched.py:matched_scores -> skimage.filters:threshold_niblack" = "shape only: both return one helper's pair combined; a robust matched-control score, not a local image threshold"
 
 [tool.pylint.main]
 jobs = 0

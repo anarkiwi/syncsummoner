@@ -13,6 +13,15 @@ from pathlib import Path
 import numpy as np
 import yaml
 from scipy.stats import spearmanr
+from pyvidaesthetics.fitting import (
+    robust_scale as _robust_scale,
+    noise as _noise,
+    curve as _curve,
+    hysteresis as _hysteresis,
+    regression_effects as _regression_effects,
+    interactions as _interactions,
+    principal_response as _principal_response,
+)
 
 from syncsummoner.device.profile import (
     PARAM_COUNT,
@@ -73,91 +82,30 @@ AXIS_SIGNATURES = {
 }
 
 
-def _robust_scale(values, axis=0):
-    mad = np.median(np.abs(values - np.median(values, axis=axis, keepdims=True)), axis=axis)
-    scale = 1.4826 * mad
-    fallback = values.std(axis=axis)
-    return np.where(scale > 0, scale, np.where(fallback > 0, fallback, 1.0))
-
-
 def _metric_matrix(records):
     """Standardized metric matrix, its per-metric span, and the (median, scale) that undo it."""
     names = sorted({k for r in records for k in r.metrics})
-    raw = np.array([[r.metrics.get(n, np.nan) for n in names] for r in records], dtype=np.float64)
+    raw = np.array([[r.metrics.get(n, np.nan) for n in names] for r in records], dtype=np.float32)
     medians = np.nanmedian(np.where(np.isfinite(raw), raw, np.nan), axis=0)
     raw = np.where(np.isfinite(raw), raw, np.nan_to_num(medians)[None, :])
     keep = np.ptp(raw, axis=0) > 0
     raw, names = raw[:, keep], [n for n, k in zip(names, keep) if k]
     if not names:
-        return [], np.zeros((len(records), 0)), np.zeros(0), np.zeros((2, 0))
+        return (
+            [],
+            np.zeros((len(records), 0), np.float32),
+            np.zeros(0, np.float32),
+            np.zeros((2, 0), np.float32),
+        )
     unscale = np.stack([np.median(raw, axis=0), _robust_scale(raw)])
     standardized = (raw - unscale[0]) / unscale[1]
     span = np.ptp(standardized, axis=0)
     return names, standardized, np.where(span > 0, span, 1.0), unscale
 
 
-def _noise(params, metrics, *, noise_floor=0.05):
-    """Measurement noise per metric, from replicated parameter vectors."""
-    floor = np.full(metrics.shape[1], noise_floor)
-    if metrics.size == 0:
-        return floor
-    _, inverse, counts = np.unique(params, axis=0, return_inverse=True, return_counts=True)
-    inverse = inverse.ravel()
-    replicated = counts[inverse] > 1
-    if replicated.sum() < 4:
-        return floor
-    sums = np.zeros((counts.size, metrics.shape[1]))
-    np.add.at(sums, inverse, metrics)
-    residual = metrics[replicated] - (sums / counts[:, None])[inverse[replicated]]
-    return np.maximum(1.4826 * np.median(np.abs(residual), axis=0), floor)
-
-
 def _mode(column):
     values, counts = np.unique(column, return_counts=True)
     return values[int(np.argmax(counts))]
-
-
-def _bandwidths(unique):
-    """Candidate kernel widths: the per-value-mean limit, then dyadic from the least gap to the span."""
-    gap, span = float(np.diff(unique).min()), float(unique[-1] - unique[0])
-    return np.r_[0.0, np.minimum(gap * 2.0 ** np.arange(int(np.ceil(np.log2(span / gap))) + 1), span)]
-
-
-def _weights(excess, width):
-    """Gaussian kernel weights over squared distances in excess of each row's nearest, at ``width``."""
-    if width == 0:
-        return (excess == 0).astype(np.float64)
-    return np.exp(-0.5 * excess / width**2)
-
-
-def _curve(values, metrics):
-    """E[metrics | values] at each distinct value, by Nadaraya-Watson with a Gaussian kernel.
-
-    The width minimises the leave-one-out squared error summed over the columns, the narrowest
-    on a tie; each row's weights are shifted by its nearest other record, so none underflows and
-    replicates leave their own mean in reach as the width shrinks.
-    """
-    unique, inverse, counts = np.unique(values, return_inverse=True, return_counts=True)
-    inverse = inverse.ravel()
-    sums = np.zeros((unique.size, metrics.shape[1]))
-    np.add.at(sums, inverse, metrics)
-    if unique.size < 2:
-        return unique, sums / counts[:, None]
-    d2 = np.square(np.subtract.outer(unique, unique).astype(np.float64))
-    others = d2 + np.diag(np.where(counts > 1, 0.0, np.inf))
-    excess = others - others.min(axis=1, keepdims=True)
-
-    def loo(width):
-        kernel = _weights(excess, width)
-        own = np.diag(kernel)[inverse]
-        num, den = kernel @ sums, kernel @ counts
-        fit = (num[inverse] - own[:, None] * metrics) / (den[inverse] - own)[:, None]
-        return float(np.square(metrics - fit).sum())
-
-    widths = _bandwidths(unique)
-    best = widths[int(np.argmin([loo(w) for w in widths]))]
-    kernel = _weights(d2, best)
-    return unique, (kernel @ sums) / (kernel @ counts)[:, None]
 
 
 def _longest_run(mask):
@@ -218,38 +166,6 @@ def _assign_axis(effect, names, *, min_similarity=0.3):
     return best if scores[best] >= min_similarity else Axis.UNASSIGNED
 
 
-def _hysteresis(order, values, metric, floor):
-    """True when ascending and descending passes disagree consistently at shared setpoints.
-
-    The threshold is the noise floor rather than the replicate estimate: replicates
-    of a hysteresis plan differ by path, which is the effect being measured.
-    """
-    if order.size < 4:
-        return False
-    direction = np.sign(np.diff(values[order]))
-    up, down = order[1:][direction > 0], order[1:][direction < 0]
-    if up.size == 0 or down.size == 0:
-        return False
-    shared = np.intersect1d(values[up], values[down])
-    if shared.size == 0:
-        return False
-    gaps = [metric[up[values[up] == v]].mean() - metric[down[values[down] == v]].mean() for v in shared]
-    return bool(abs(np.median(gaps)) > 2.0 * floor)
-
-
-def _regression_effects(params, metrics, varying):
-    """Standardized main effects from a design that varies every parameter at once.
-
-    A Sobol sweep has no one-at-a-time subset, and the alternative is attributing
-    the whole sweep's variation to every parameter alike, which makes them indistinguishable.
-    """
-    x = params[:, varying].astype(np.float64)
-    x = (x - x.mean(axis=0)) / (x.std(axis=0) + 1e-12)
-    y = (metrics - metrics.mean(axis=0)) / (metrics.std(axis=0) + 1e-12)
-    beta = np.linalg.lstsq(np.column_stack([np.ones(len(x)), x]), y, rcond=None)[0]
-    return {j: np.abs(beta[i + 1]) for i, j in enumerate(varying)}
-
-
 def _fit_param(
     index, spec, values, metrics, names, span, unscale, noise, *, monotonic_rho, cliff_iqr, axis_effect=None
 ):
@@ -297,52 +213,6 @@ def _fit_param(
             )
         )
     return driver
-
-
-def _filled_mean(values, axis=None):
-    """Mean over the filled cells, where an empty slice is zero rather than a warning."""
-    filled = np.isfinite(values)
-    total = np.where(filled, values, 0.0).sum(axis=axis, keepdims=True)
-    count = filled.sum(axis=axis, keepdims=True)
-    return np.divide(total, count, out=np.zeros_like(total, dtype=float), where=count > 0)
-
-
-def _pair_strength(response, a_bins, b_bins, shape, min_filled):
-    flat = a_bins * shape[1] + b_bins
-    counts = np.bincount(flat, minlength=shape[0] * shape[1]).astype(float)
-    sums = np.bincount(flat, weights=response, minlength=shape[0] * shape[1])
-    cells = np.where(counts > 0, sums / np.maximum(counts, 1.0), np.nan).reshape(shape)
-    filled = np.isfinite(cells)
-    if filled.mean() < min_filled:
-        return 0.0
-    residual = cells - (_filled_mean(cells, axis=1) + _filled_mean(cells, axis=0) - _filled_mean(cells))
-    return float(np.sqrt(np.mean(residual[filled] ** 2)))
-
-
-def _bins(column, q):
-    ranks = np.unique(column, return_inverse=True)[1].ravel()
-    return np.minimum(ranks * q // max(ranks.max() + 1, 1), q - 1)
-
-
-def _interactions(params, response, varying, *, bins=4, min_strength=0.05, min_filled=0.75):
-    """Pairwise non-additivity: residual of a row-plus-column model over a binned grid."""
-    scale = float(np.ptp(response)) or 1.0
-    found = []
-    for i, a in enumerate(varying):
-        for b in varying[i + 1 :]:
-            strength = _pair_strength(
-                response, _bins(params[:, a], bins), _bins(params[:, b], bins), (bins, bins), min_filled
-            )
-            if strength / scale >= min_strength:
-                found.append((int(a + 1), int(b + 1), float(strength / scale)))
-    return sorted(found, key=lambda t: t[2], reverse=True)
-
-
-def _principal_response(metrics):
-    """Scalar response: the first principal component of the standardized metrics."""
-    left, singular, right = np.linalg.svd(metrics - metrics.mean(axis=0), full_matrices=False)
-    component = left[:, 0] * singular[0]
-    return component * np.sign(right[0, int(np.argmax(np.abs(right[0])))] or 1.0)
 
 
 def _runs(labels):

@@ -161,7 +161,8 @@ def trace(
     strip loses.
     """
     count = int(np.size(source_ti))
-    times, frames = recording.times, recording.frames
+    times = recording.times_ns if recording.times_ns is not None else recording.times
+    frames = recording.frames
     if picked is not None:
         given = np.full(count, -1, dtype=np.int64)
         given[: min(count, np.size(picked))] = np.asarray(picked, dtype=np.int64)[:count]

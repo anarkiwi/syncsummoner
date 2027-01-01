@@ -96,8 +96,8 @@ run. In Docker, use a writable working directory and `/venv/bin/gateburner`.
 | `syncsummoner.device` | pyvmancer transport, session discipline, capture, playout |
 | `syncsummoner.probe` | stimulus battery, sweep plans, runner, frame archive, offline replay, GHDL simulation, profile fitting |
 | `syncsummoner.compose` | audio and video features, gesture vocabulary, planner, score IR, render |
-| [pyvidcapturectl](https://github.com/anarkiwi/pyvidcapturectl) | capture, patterns, timecode, frame synchronization, recovery and deduplication |
-| [pyvidaesthetics](https://github.com/anarkiwi/pyvidaesthetics) | perceptual metrics, flash analysis, novelty detection, audio analysis and response scoring |
+| [pyvidcapturectl](https://github.com/anarkiwi/pyvidcapturectl) | capture, decoding, frame synchronization, registration and diagnostics |
+| [pyvidaesthetics](https://github.com/anarkiwi/pyvidaesthetics) | perceptual metrics, flash and audio analysis, synthetic motion, response fitting and forecasting |
 
 ## Docs
 

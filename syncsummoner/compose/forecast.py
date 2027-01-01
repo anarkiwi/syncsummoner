@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from pyvidaesthetics.horizons import Direct, adaptive, errors as forecast_errors, examples, initial_expert
 from pyvidaesthetics.prediction import heldout_bits, mixture_bits, switching_bits
 
-from syncsummoner.compose.horizons import Direct, adaptive, examples, initial_expert
 from syncsummoner.device.profile import PARAM_COUNT, PARAM_MAX
 from syncsummoner.progress import track
 
@@ -88,7 +88,7 @@ def load_trace(root: Path, spec: dict) -> Trace:
                 or initial.dtype.kind not in "iu"
             ):
                 raise ValueError("expected a signed 12-slot plan and initial state")
-            states = (initial + np.cumsum(delta, axis=0)) / PARAM_MAX
+            states = (initial + np.cumsum(delta, axis=0)).astype(np.float32) / np.float32(PARAM_MAX)
             if np.any((states < 0) | (states > 1)):
                 raise ValueError("planned controls outside 10-bit range")
         landings = np.asarray(saved["landings"])
@@ -99,9 +99,9 @@ def load_trace(root: Path, spec: dict) -> Trace:
             mask &= selected
         starts[1:] |= ~valid[:-1]
         starts |= saved["breaks"] | events["edits"] | ~valid
-        values = np.concatenate((np.asarray(saved["changes"])[:, None], saved["longer"]), axis=1).mean(
-            axis=-1
-        )
+        values = np.concatenate(
+            (np.asarray(saved["changes"])[:, None], saved["longer"]), axis=1, dtype=np.float32
+        ).mean(axis=-1)
         index = np.arange(n)
         age = index - np.maximum.accumulate(np.where(starts, index, 0))
         if (
@@ -252,18 +252,6 @@ def evaluate(manifest: Path, *, order: int = 3, bins: int = 8) -> dict:
     return report
 
 
-def _errors(error, mask, names):
-    """Matched-support errors in digital levels."""
-    e = error[mask]
-    if not e.size:
-        return {"events": 0}
-    return {
-        "events": len(e),
-        "mae": dict(zip(names, np.abs(e).mean(axis=0).tolist())),
-        "rmse": dict(zip(names, np.sqrt((e * e).mean(axis=0)).tolist())),
-    }
-
-
 def direct_report(train, test, horizons, *, split, period, initialize=False):
     """Evaluate frozen direct models at each requested horizon, separately by recording."""
     if (
@@ -314,9 +302,9 @@ def direct_report(train, test, horizons, *, split, period, initialize=False):
                     "program": t.program,
                     "adaptive_choices": choices,
                     "cold_events": int(cold.sum()),
-                    "cold": _errors(error, cold, names),
-                    **_errors(error, slice(None), names),
-                    "across_settings": _errors(error, crossed, names),
+                    "cold": forecast_errors(error, cold, names),
+                    **forecast_errors(error, slice(None), names),
+                    "across_settings": forecast_errors(error, crossed, names),
                 }
             )
         error = np.concatenate(errors)
@@ -325,9 +313,9 @@ def direct_report(train, test, horizons, *, split, period, initialize=False):
         crossed = np.concatenate(crossing)
         report["horizons"][str(h)] = {
             "train_events": sum(len(r.target) for r in rows[: len(train)]),
-            **_errors(error, slice(None), names),
-            "across_settings": _errors(error, crossed, names),
-            "within_settings": _errors(error, ~crossed, names),
+            **forecast_errors(error, slice(None), names),
+            "across_settings": forecast_errors(error, crossed, names),
+            "within_settings": forecast_errors(error, ~crossed, names),
             "test": per_take,
         }
         if initialize:

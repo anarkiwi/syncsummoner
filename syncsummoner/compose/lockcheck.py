@@ -12,14 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from pyvidcapturectl.inspection import BANDS, tears
 
 from syncsummoner.compose import render, timecode
 from syncsummoner.compose.lock import signed
 from syncsummoner.probe import decoded
 from syncsummoner.progress import LOG, stage
-
-#: Bands judged for tearing: the top and middle thirds, as row fractions.
-BANDS = ((0.0, 1 / 3), (1 / 3, 2 / 3))
 
 
 @dataclass(frozen=True)
@@ -71,51 +69,6 @@ class LockReport:
             f"{self.flagged} driver error buffers; {self.torn}/{self.judged} torn, "
             f"{self.bands - self.judged} inconclusive bands"
         )
-
-
-def band_error(a: np.ndarray, b: np.ndarray, band: slice) -> np.ndarray:
-    """Mean absolute difference of two frame stacks over a band of rows, per frame."""
-    return np.abs(a[:, band] - b[:, band]).mean(axis=(1, 2))
-
-
-def _match_errors(captured: np.ndarray, source: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Compare current and adjacent bands, cancelling a stable spatial bias using both neighbours."""
-    residual = captured - source
-
-    def error(candidate):
-        delta = captured[1:-1] - candidate
-        direct = np.abs(delta).mean(axis=(1, 2))
-        before = np.abs(delta - residual[:-2]).mean(axis=(1, 2))
-        after = np.abs(delta - residual[2:]).mean(axis=(1, 2))
-        return np.minimum(direct, np.maximum(before, after))
-
-    return error(source[1:-1]), np.minimum(error(source[:-2]), error(source[2:]))
-
-
-def tears(captured: np.ndarray, source: np.ndarray) -> tuple[int, int]:
-    """Bands judged and bands torn, over captures paired with the source frames they should show.
-
-    The MAE balls around own and adjacent source bands must be disjoint at the winning
-    residual radius. Overlapping balls leave the match ambiguous.
-    """
-    cap = captured.astype(np.float64)
-    src = source.astype(np.float64)
-    if len(src) < 3 or not np.ptp(src):
-        return 0, 0
-    src -= src.mean()
-    gain = np.vdot(src, cap) / np.vdot(src, src)
-    src *= gain
-    src += cap.mean()
-    judged = torn = 0
-    rows = cap.shape[1]
-    for top, bottom in BANDS:
-        band = slice(int(round(top * rows)), int(round(bottom * rows)))
-        own, near = _match_errors(cap[:, band], src[:, band])
-        apart = np.minimum(band_error(src[1:-1], src[:-2], band), band_error(src[1:-1], src[2:], band))
-        seen = (apart > 2 * own) ^ (apart > 2 * near)
-        judged += int(seen.sum())
-        torn += int((seen & (near < own)).sum())
-    return judged, torn
 
 
 def judge(take: str | Path, *, config: Any, clip: str | Path | None = None) -> LockReport:

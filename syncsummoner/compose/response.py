@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 import numpy as np
+from pyvidaesthetics.response import differences, lag_scores, moving as moving_lag
 from pyvidaesthetics.survival import critical_z
-from scipy.stats import norm, wilcoxon
+from scipy.stats import norm
 
 from syncsummoner.compose import evidence as ev
 from syncsummoner.compose import matched
@@ -39,34 +40,6 @@ def steps_of(rows: np.ndarray, start: Sequence[int]) -> tuple[np.ndarray, np.nda
     return sent["landed"][changed].astype(np.int64), sent["param"][changed].astype(np.int64)
 
 
-def differences(scores: np.ndarray, frames: np.ndarray, params: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Per step frame, its score at each lag less the median of where it settled, and its sole parameter.
-
-    A step's quiet period ``w`` runs to the next landing (the take's end for the last); lags below
-    ``w // 2`` are compared with the median score over the rest of it, NaN elsewhere. The parameter
-    is 0 where several landed together.
-    """
-    count = scores.size
-    at, first = np.unique(frames, return_index=True)
-    solo = np.bincount(np.searchsorted(at, frames), minlength=at.size) == 1
-    sole = np.where(solo, params[first], 0)
-    width = np.r_[at[1:], count] - at
-    lags = int(width.max() // 2) if at.size else 0
-    index = at[:, None] + np.arange(lags)
-    diff = np.where(np.arange(lags) < (width // 2)[:, None], scores[np.clip(index, 0, count - 1)], np.nan)
-    settled = np.array(
-        [
-            (
-                np.nanmedian(scores[f + w // 2 : f + w])
-                if np.isfinite(scores[f + w // 2 : f + w]).any()
-                else np.nan
-            )
-            for f, w in zip(at, width)
-        ]
-    )
-    return diff - settled[:, None], sole
-
-
 @dataclass(frozen=True)
 class Response:
     """Per parameter, and pooled in row :data:`POOLED`, each lag's z of departure from the settled state."""
@@ -85,15 +58,7 @@ class Response:
         The evidence's landing lags are one step, since the change shows on either; past them each
         lag is tested only if the one before departed, so no lag spends the error rate. -1 if none.
         """
-        z = np.where(np.isfinite(self.z[row]), self.z[row], -np.inf) > self.critical
-        landing = [k for k in ev.LAGS if k < z.size and z[k]]
-        if not landing:
-            return -1
-        past = max(ev.LAGS) + 1
-        k = past
-        while k < z.size and z[k]:
-            k += 1
-        return k - 1 if k > past else max(landing)
+        return moving_lag(self.z[row], self.critical, ev.LAGS)
 
     @property
     def settle(self) -> int:
@@ -165,25 +130,8 @@ def response(
     Each test is a two-sided signed-rank test over the steps reaching that lag; the bound is the
     evidence's family-wise one over the rows, each row's lags a fixed sequence (:meth:`Response.moving`).
     """
-    parts = list(parts)
-    lags = max((d.shape[1] for d, _ in parts), default=0)
-    diff = np.concatenate(
-        [np.pad(d, ((0, 0), (0, lags - d.shape[1])), constant_values=np.nan) for d, _ in parts]
-        or [np.zeros((0, lags))]
-    )
-    sole = np.concatenate([s for _, s in parts] or [np.zeros(0, dtype=np.int64)])
-    params = tuple(int(p) for p in np.unique(sole[sole > 0]))
-    rows = (np.ones(sole.size, dtype=bool), *(sole == p for p in params))
-    z = np.full((len(rows), lags), np.nan)
-    steps = np.zeros((len(rows), lags), dtype=np.int64)
-    for r, mask in enumerate(rows):
-        for k in range(lags):
-            d = diff[mask, k]
-            d = d[np.isfinite(d)]
-            if np.count_nonzero(d):
-                steps[r, k] = d.size
-                z[r, k] = float(norm.isf(wilcoxon(d).pvalue / 2))
-    return Response(program, params, z, steps, critical_z(len(rows)), tuple(takes), str(source))
+    params, z, steps = lag_scores(parts)
+    return Response(program, params, z, steps, critical_z(len(params) + 1), tuple(takes), str(source))
 
 
 def take_scores(judged: Any, start: Sequence[int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
