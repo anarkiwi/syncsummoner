@@ -164,3 +164,27 @@ Disable the blink outright before a session instead:
 ```sh
 echo 0 | sudo tee /sys/class/graphics/fbcon/cursor_blink
 ```
+
+## Optional inline ATEM Mini Pro ISO
+
+Run these commands from a host with a route to the switcher. For Docker use
+host networking when the switcher is on a separate LAN and the container
+has no route. Set ATEM to the switcher's IPv4 address or DNS name.
+
+```sh
+syncsummoner device atem doctor --host "$ATEM"
+syncsummoner device atem status --host "$ATEM"
+syncsummoner device doctor --atem-host "$ATEM" --format 1080p30
+```
+
+The optional rig check compares the ATEM output standard with the session
+and reports the HDMI output source. It leaves routing and timing unchanged,
+including with --fix. Check that HDMI carries the intended program or input
+before measuring. A multiview output includes overlays. Frame synchronization
+and scaling can change latency and pixels, so repeat the loop check after
+adding or removing the switcher. Use a direct path for reference measurements.
+
+`syncsummoner device atem --help` lists the [pyatemctl](https://github.com/anarkiwi/pyatemctl)
+commands, including preview, cut, recording and Ethernet configuration.
+Specify --host on each Ethernet command. Omitting it selects USB for live
+controls. Network configuration requires the USB link.
