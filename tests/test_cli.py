@@ -984,7 +984,7 @@ def test_a_score_carrying_its_cuts_is_cut_by_them_with_no_programs_named(monkeyp
 
 
 def test_screen_says_each_picture_safe_or_where_it_flashes(monkeypatch, capsys):
-    from syncsummoner.aesthetics import FlashRisk
+    from pyvidaesthetics import FlashRisk
     from syncsummoner.compose import takecheck
 
     def gate(path, **kw):
