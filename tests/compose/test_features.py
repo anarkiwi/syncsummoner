@@ -33,11 +33,6 @@ def test_onset_strength_peaks_on_clicks():
     assert np.abs(np.round(peaks / 0.5) * 0.5 - peaks).max() < 0.1
 
 
-def test_tempo_period_falls_back_outside_range():
-    env = np.zeros(8)
-    assert F.tempo_period(env, 2.0, bpm_range=(1000.0, 2000.0)) > 0
-
-
 def test_band_envelopes_route_energy_to_the_right_input():
     t = np.arange(SR) / SR
     low = np.sin(2 * np.pi * 60 * t).astype(np.float32)
@@ -52,23 +47,6 @@ def test_write_cv_wav_is_four_channel(tmp_path):
     F.write_cv_wav(path, bands, SR)
     sr, data = wavfile.read(path)
     assert sr == SR and data.shape[1] == 4
-
-
-def test_information_content_ranks_random_above_periodic():
-    rng = np.random.default_rng(0)
-    periodic = np.tile([0.0, 1.0], 256)
-    noise = rng.normal(size=512)
-    ic = F.information_content
-    assert ic(noise, rng=rng).mean() > ic(periodic, rng=rng).mean()
-    assert F.information_content(noise, rng=rng).shape == (512,)
-
-
-def test_onset_prediction_uses_unit_peak_bins_and_no_future_events():
-    rng = np.random.default_rng(1)
-    onset = np.r_[np.zeros(20), 0.1]
-    bits = F.information_content(onset, rng=rng)
-    np.testing.assert_array_equal(bits[:-1], F.information_content(onset[:-1], rng=rng))
-    assert bits[-1] > bits[0] > bits[-2]
 
 
 def test_segment_finds_the_spectral_boundary():
@@ -168,23 +146,14 @@ def test_load_audio_does_not_swallow_other_errors(monkeypatch):
 def test_librosa_paths_are_used_when_importable(monkeypatch):
     fake = types.SimpleNamespace(
         load=lambda path, sr, mono: (np.ones(16, np.float32), sr),
-        onset=types.SimpleNamespace(onset_strength=lambda y, sr, n_fft, hop_length: np.arange(4.0)),
+        onset=types.SimpleNamespace(
+            onset_strength=lambda y, sr, n_fft, hop_length: np.arange(4, dtype=np.float32)
+        ),
     )
     monkeypatch.setattr(F, "librosa", fake)
     y, sr = F.load_audio("ignored.wav", sr=8000)
     assert sr == 8000 and y.size == 16
     assert F.onset_strength(np.zeros(8, np.float32), 8000).max() == pytest.approx(1.0)
-
-
-def test_downbeats_and_tempo_curve_edge_cases():
-    beats = np.arange(8) * 0.5
-    env = np.zeros(64)
-    env[np.round(beats[::4] / (1 / 8)).astype(int)] = 1.0
-    downs = F.downbeat_times(beats, env, 8.0, meter=4)
-    assert downs.size == 2 and downs[0] == pytest.approx(0.0)
-    assert F.downbeat_times(np.array([0.1]), env, 8.0).size == 1
-    assert F.tempo_curve(np.array([0.0]), np.zeros(3), 90.0).tolist() == [90.0] * 3
-    assert F.tempo_curve(beats, np.array([0.75]), 90.0)[0] == pytest.approx(120.0)
 
 
 def test_analyze_frames_detects_a_hard_cut():
@@ -255,24 +224,6 @@ def test_analyze_end_to_end(tmp_path, monkeypatch):
     assert empty.audio is None and empty.video is None
 
 
-def test_bar_duration_falls_back_to_tempo():
-    audio = F.AudioFeatures(
-        sr=SR,
-        duration=1.0,
-        rate=43.0,
-        tempo=120.0,
-        times=np.zeros(1),
-        beats=np.zeros(1),
-        downbeats=np.zeros(1),
-        tempo_curve=np.zeros(1),
-        onset_strength=np.zeros(1),
-        onset_ic=np.zeros(1),
-        bands=np.zeros((4, 1)),
-        sections=(),
-    )
-    assert audio.bar_duration == pytest.approx(2.0)
-
-
 def test_streaming_video_analysis_matches_the_whole_stack(monkeypatch):
     """Streaming must give the same features as analysing a frame stack."""
     import cv2
@@ -328,30 +279,6 @@ def test_media_durations_bound_the_render():
     assert F.Features(audio=audio, video=video).duration == pytest.approx(2.0)
     assert F.Features(audio=audio, video=None).duration == pytest.approx(audio.duration)
     assert F.Features(audio=None, video=None).duration == 0.0
-
-
-def test_phrase_bars_is_the_longest_grid_most_boundaries_share():
-    downbeats = np.arange(0.0, 64.0)
-    on_four = [
-        F.Section(float(a), float(b), "A") for a, b in zip([0, 4, 8, 16, 24, 33], [4, 8, 16, 24, 33, 64])
-    ]
-    assert F.phrase_bars(on_four, downbeats) == 8
-    assert F.phrase_bars(on_four[:1], downbeats) == 1
-    assert F.phrase_bars([F.Section(0.0, 3.0, "A"), F.Section(3.0, 7.0, "B")], downbeats) == 3
-
-
-def test_phrases_split_long_sections_and_keep_their_marks():
-    downbeats = np.arange(0.0, 20.0)
-    split = F.phrases([F.Section(0.0, 3.0, "A"), F.Section(3.0, 19.0, "B", destroy=True)], downbeats, 4)
-    assert [(s.start, s.end) for s in split] == [
-        (0.0, 3.0),
-        (3.0, 4.0),
-        (4.0, 8.0),
-        (8.0, 12.0),
-        (12.0, 16.0),
-        (16.0, 19.0),
-    ]
-    assert all(s.destroy and s.label == "B" for s in split[1:])
 
 
 def test_video_features_carry_p910_information():

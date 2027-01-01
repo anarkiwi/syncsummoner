@@ -8,17 +8,10 @@ import struct
 from tempfile import NamedTemporaryFile
 
 import numpy as np
+from pyvidcapturectl.timecode import timecode_row
 
 MAGIC = b"SSRAST01"
 HEADER = struct.Struct("<8s7I")
-
-
-def timecode_row(index: int, width: int, *, bits: int = 16) -> np.ndarray:
-    """One strip row of ``width`` columns in ``{0, 1}``: a marker cell, then the gray-coded index."""
-    code = int(index) ^ (int(index) >> 1)
-    cells = np.concatenate(([1.0], ((code >> np.arange(bits - 1, -1, -1)) & 1).astype(np.float32)))
-    edges = np.round(np.linspace(0, width, cells.size + 1)).astype(int)
-    return np.repeat(cells.astype(np.float32), np.diff(edges))
 
 
 class Raster:

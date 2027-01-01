@@ -51,8 +51,10 @@ syncsummoner/
 
 [pyvidaesthetics](https://github.com/anarkiwi/pyvidaesthetics) owns the
 array metrics, flash analysis, clip descriptors, novelty curves and structural
-segmentation. Syncsummoner supplies RGB float32 frames in [0, 1], audio features
-and timing. It selects stimuli, records the analyzer version, evaluates take
+segmentation. Its audio module measures onsets, beats and phrases. Its exploration
+module ranks candidate responses and scores independent repeats. Syncsummoner
+supplies RGB float32 frames in [0, 1], audio samples and timing. It fits the
+response model, selects stimuli, records the analyzer version, evaluates take
 quality and decides how to respond to flash risk. Compare profiles measured
 with the same analyzer version or replay their archived inputs.
 

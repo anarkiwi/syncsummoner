@@ -220,7 +220,9 @@ class Clock:
         self.line = frameline.extend(self.line, tau[k - 1], tau[k], self.jitter, self.resolution)
         self.seen = done
         lead = self.times.lead
-        self.times = ev.FrameTimes(lead, self.line.origin + lead * self.line.period, self.line.period)
+        self.times = ev.FrameTimes(
+            lead, int(frameline.boundary(self.line.origin, lead, self.line.period)), self.line.period
+        )
 
 
 @dataclass
