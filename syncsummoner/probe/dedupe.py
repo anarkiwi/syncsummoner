@@ -16,8 +16,8 @@ from typing import Iterable, Iterator, Sequence
 
 import gateburner as gb
 import numpy as np
-from pyavermedia.stored import Stored, digest_of
-from pyavermedia.v4l2rec import (
+from pyvidcapturectl.storage import Stored, digest_of
+from pyvidcapturectl.v4l2rec import (
     FOURCC,
     STORED,
     Layout,

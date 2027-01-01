@@ -7,8 +7,8 @@ import shutil
 
 import numpy as np
 import pytest
-from pyavermedia import stored as st
-from pyavermedia import v4l2rec as vr
+from pyvidcapturectl import storage as st
+from pyvidcapturectl import v4l2rec as vr
 
 from syncsummoner.probe import dedupe as dd
 from tests import takes

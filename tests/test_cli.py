@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from pyavermedia import capture as capture_mod
-from pyavermedia import recorder as recording
+from pyvidcapturectl import recorder as recording
 from pyvmancer import CcMapError
 
 from syncsummoner import cli

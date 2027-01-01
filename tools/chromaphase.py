@@ -14,8 +14,8 @@ import time
 from pathlib import Path
 
 import numpy as np
-from pyavermedia.recorder import MJPEG, RAW_422, Recorder
-from pyavermedia.stored import captures
+from pyvidcapturectl.recorder import MJPEG, RAW_422, Recorder
+from pyvidcapturectl.storage import captures
 from tqdm import tqdm
 
 from syncsummoner.device.link import Link

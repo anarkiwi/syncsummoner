@@ -12,10 +12,10 @@ from typing import Any, Callable
 
 import numpy as np
 from pyavermedia.capture import QUANTUM
-from pyavermedia.recorder import Recorder as CaptureRecorder
-from pyavermedia.recorder import RecorderError
-from pyavermedia.stored import captures
-from pyavermedia.v4l2rec import read_log
+from pyvidcapturectl.recorder import Recorder as CaptureRecorder
+from pyvidcapturectl.recorder import RecorderError
+from pyvidcapturectl.storage import captures
+from pyvidcapturectl.v4l2rec import read_log
 from pyvmancer.route import describe_route, route_name
 
 from .transport import transmitting

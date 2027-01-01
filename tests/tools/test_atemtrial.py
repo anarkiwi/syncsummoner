@@ -2,7 +2,7 @@
 
 # pylint: disable=missing-function-docstring
 from argparse import Namespace
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from syncsummoner.device.transport import Transport
@@ -58,34 +58,17 @@ def test_trial(tmp_path, monkeypatch):
         bitrate=9000000,
     )
     mocks = MagicMock()
-    for name in ("Ethernet", "Switcher", "local_address", "listener", "Recorder", "run_chart"):
+    for name in ("Session", "AtemRecorder", "Recorder", "run_chart"):
         monkeypatch.setattr(trial, name, getattr(mocks, name))
-    unit = mocks.Switcher.return_value
-    state = {
-        "upstream_key": True,
-        "downstream_key": False,
-        "video_mode": "1080p30",
-        "program": 1,
-        "black": False,
-    }
-    unit.sync.return_value = state
-    with pytest.raises(RuntimeError, match="keyers"):
-        trial.trial(args)
-    unit.local_stream.assert_not_called()
-    state["upstream_key"] = False
-    args.out = tmp_path / "paired"
-    receiver = mocks.listener.return_value.__enter__.return_value
-    receiver.returncode = 0
-    receiver.poll.side_effect = [None, 0]
-    worker = MagicMock()
-    monkeypatch.setattr(trial, "ThreadPoolExecutor", worker)
-    pool = worker.return_value.__enter__.return_value
-    pool.submit.side_effect = lambda func, arg: (func(arg), MagicMock())[1]
     trial.trial(args)
-    mocks.run_chart.assert_called_once_with(args, "paired")
-    assert mocks.Recorder.return_value.recording.call_args == call(args.out / "usb.mkv", settle_s=0)
-    unit.receive.assert_called_once()
-    unit.local_stream.return_value.__exit__.assert_called_once()
+    mocks.AtemRecorder.assert_called_once_with("unit", port=9000, bitrate=9000000, input_source=1)
+    mocks.Session.assert_called_once_with(
+        {"srt": mocks.AtemRecorder.return_value, "usb": mocks.Recorder.return_value}, args.out
+    )
+    session = mocks.Session.return_value.__enter__.return_value
+    session.take.assert_called_once_with("test")
+    mocks.run_chart.assert_called_once_with(args, "test")
+    session.take.return_value.__exit__.assert_called_once()
 
 
 def test_cli(monkeypatch, tmp_path):

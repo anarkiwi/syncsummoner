@@ -8,21 +8,10 @@ import subprocess
 
 import numpy as np
 import pytest
+from pyvidcapturectl.timeline import Video
 
 from syncsummoner.raster import timecode_row
-from tests import takes
 from tools import atemcompare as tool
-
-
-def test_unreadable_boundaries_wrap_and_ambiguous_codes():
-    codes = np.array([65535, 0, 0, 2, -1, 4, 3, 4], dtype=np.int32)
-    report, ids = tool.timeline(codes, 16)
-    assert ids == {65535: 0, 0: 1, 2: 3, 3: 6}
-    assert report["repeats"] == report["gap_events"] == report["skipped_ids"] == 1
-    assert report["backward_steps"] == report["unreadable"] == report["ambiguous_ids"] == 1
-    limited, ids = tool.timeline(codes, 16, frames=3)
-    assert ids == {0: 1, 2: 3}
-    assert limited["missing_ids"] == 1 and limited["outside_range"] == 4
 
 
 def clip(path, ids, bias=0):
@@ -62,7 +51,7 @@ def test_misaligned_capture_reports_timing_and_excludes_strip(tmp_path, capsys):
 
 def test_no_overlap_and_nonmonotonic_pairs():
     def fake(positions, width=68):
-        return tool.Video(None, (width, 32), np.arange(2, dtype=np.float32), positions, {})
+        return Video(None, (width, 32), np.arange(2, dtype=np.float32), positions, {})
 
     left = fake({0: 0, 1: 1})
     opts = {"strip_px": 8, "samples": None}
@@ -79,15 +68,6 @@ def test_invalid_limits(args):
         tool.main(["srt.mkv", *args])
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
-def test_usb_sidecar_restores_duplicated_captures(tmp_path):
-    path = takes.recorded(tmp_path / "usb.mkv", takes.jpegs([1, 1, 3, 4, 4]))
-    video = tool.scan(path, strip_px=4, bits=8, frames=None)
-    assert video.report["decoded"] == 5
-    assert video.report["v4l2"].pop("max_driver_interval_ns") is not None
-    assert video.report["v4l2"] == {"driver_skips": 0, "error_flags": 0, "identical_repeats": 2}
-
-
 def test_registration():
     ref = np.random.default_rng(9).integers(0, 256, (32, 64, 3), dtype=np.uint8)
     out = np.roll(ref, (2, -3), axis=(0, 1))
@@ -98,5 +78,3 @@ def test_registration():
     np.testing.assert_array_equal(left, right)
     with pytest.raises(ValueError, match="textured"):
         tool.displacement(ref, np.zeros_like(ref))
-    report, _ = tool.timeline(np.array([1, -1, 1], np.int32), 16, 4)
-    assert report["interior_repeats"] == 0

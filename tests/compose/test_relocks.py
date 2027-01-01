@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 import pytest
-from pyavermedia.v4l2rec import FRAME
+from pyvidcapturectl.v4l2rec import FRAME
 
 from syncsummoner.compose import relocks as R
 from syncsummoner.compose.evidence import START

@@ -7,7 +7,7 @@ import types
 from pathlib import Path
 
 import numpy as np
-from pyavermedia.v4l2rec import FRAME, sidecar
+from pyvidcapturectl.v4l2rec import FRAME, sidecar
 
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import judge as J

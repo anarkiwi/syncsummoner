@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
-from pyavermedia.stored import captures
-from pyavermedia.v4l2rec import sidecar
+from pyvidcapturectl.storage import captures
+from pyvidcapturectl.v4l2rec import sidecar
 
 from syncsummoner.device.profile import PARAM_COUNT
 from syncsummoner.probe.chroma import SWAP

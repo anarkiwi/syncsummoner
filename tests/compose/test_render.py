@@ -279,7 +279,7 @@ def test_an_unproven_take_is_reported_and_still_judged(monkeypatch, tmp_path, ca
 
 def failed_attribution(monkeypatch, sequence):
     """A take whose attribution fails, its sidecar numbering captures as ``sequence``."""
-    from pyavermedia import v4l2rec  # pylint: disable=import-outside-toplevel
+    from pyvidcapturectl import v4l2rec  # pylint: disable=import-outside-toplevel
 
     def attribute(*_, **__):
         raise L.LockError("clip frames 3..5 have no capture")

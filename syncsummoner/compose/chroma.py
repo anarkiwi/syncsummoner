@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 import numpy as np
-from pyavermedia.v4l2rec import read_log
+from pyvidcapturectl.v4l2rec import read_log
 
 from syncsummoner.compose.evidence import START
 from syncsummoner.compose.lock import ANCHOR_FRAMES, signed

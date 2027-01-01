@@ -353,7 +353,7 @@ def take_evidence(
     :class:`~syncsummoner.compose.evidence.EvidenceError`.
     """
     from syncsummoner.compose.lock import attribute_take  # pylint: disable=import-outside-toplevel
-    from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+    from pyvidcapturectl.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
     from syncsummoner.device.wire import load_wire  # pylint: disable=import-outside-toplevel
 
     ffmpeg = getattr(config, "ffmpeg", "ffmpeg")

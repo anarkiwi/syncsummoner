@@ -797,6 +797,6 @@ def _monitored(shell: Any, poller: Poller, sender: Sender) -> Iterator[None]:
 
 
 def _read_sidecar(take: str | Path) -> np.ndarray:
-    from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+    from pyvidcapturectl.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
 
     return read_log(take)

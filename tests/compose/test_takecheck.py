@@ -9,7 +9,7 @@ import subprocess
 
 import numpy as np
 import pytest
-from pyavermedia.v4l2rec import FRAME
+from pyvidcapturectl.v4l2rec import FRAME
 from scipy import ndimage
 
 from syncsummoner import aesthetics

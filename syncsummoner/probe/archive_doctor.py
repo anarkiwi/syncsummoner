@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
-from pyavermedia.v4l2rec import read_sidecar, sidecar
+from pyvidcapturectl.v4l2rec import read_sidecar, sidecar
 from pyvmancer.diagnose import Finding, format_finding, report
 
 from syncsummoner.compose import frameline

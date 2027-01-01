@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 from pyavermedia.capture import structured
 from pyavermedia.diagnostics import USB3_MBPS, list_formats, parse_formats, usb_speed
-from pyavermedia.recorder import MJPEG, Recorder, RecorderError
+from pyvidcapturectl.recorder import MJPEG, Recorder, RecorderError
 from pyvmancer.const import ROUTE_HDMI_IN
 from pyvmancer.const import ParamKind as Control
 from pyvmancer.const import param_kind
@@ -126,7 +126,7 @@ def field_yuv(frame: np.ndarray) -> np.ndarray:
 
 def last_frame(path: str | Path, width: int, height: int, *, ffmpeg: str = "ffmpeg") -> np.ndarray | None:
     """A frame from the end of an MJPEG take, as RGB float32 in ``[0, 1]``."""
-    from pyavermedia.stored import captures  # pylint: disable=import-outside-toplevel
+    from pyvidcapturectl.storage import captures  # pylint: disable=import-outside-toplevel
 
     with captures(path, from_end_s=0.5, ffmpeg=ffmpeg) as source:
         argv = [ffmpeg, "-loglevel", "error", *source]

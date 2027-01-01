@@ -159,7 +159,7 @@ def test_take_settings_come_from_the_takes_when_they_agree():
 
 def test_collect_judges_and_keeps_rows(tmp_path, monkeypatch):
     from syncsummoner.compose import judge  # pylint: disable=import-outside-toplevel
-    from pyavermedia import v4l2rec
+    from pyvidcapturectl import v4l2rec
     from syncsummoner.device import wire  # pylint: disable=import-outside-toplevel
 
     chunk = L.plan_sweep(plan_states(), settle=0, hold=2, frames=20)[0]

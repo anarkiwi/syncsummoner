@@ -20,8 +20,8 @@ from typing import Any, Callable, Mapping
 
 import gateburner as gb
 import numpy as np
-from pyavermedia.stored import Stored, captures
-from pyavermedia.v4l2rec import read_log, sidecar
+from pyvidcapturectl.storage import Stored, captures
+from pyvidcapturectl.v4l2rec import read_log, sidecar
 
 from syncsummoner.device.playout import digest_into
 from syncsummoner.device.recorder import INSPECT_SIZE

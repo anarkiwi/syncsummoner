@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from pyavermedia.recorder import MJPEG, RecorderError
+from pyvidcapturectl.recorder import MJPEG, RecorderError
 from pyvmancer import LatencyReport, PortBusyError, RateResult, VmancerError
 from pyvmancer.latency import DEFAULT_RATES
 from pyvmancer.midi import MidiController
