@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 import numpy as np
-from scipy import ndimage, signal
+import pyvidaesthetics as aesthetics
+from pyvidaesthetics.levels import chroma_rms
+from pyvidaesthetics.segmentation import Section, segment
+from pyvidaesthetics.segmentation import novelty, self_similarity  # pylint: disable=unused-import
+from scipy import signal
 from scipy.io import wavfile
 
-from syncsummoner import aesthetics
-from syncsummoner.aesthetics.levels import chroma_rms
 from syncsummoner.progress import LOG, stage, track
 
 try:
@@ -29,21 +31,6 @@ except ImportError:
 
 EPS = 1e-12
 CV_BANDS = ((20.0, 120.0), (120.0, 600.0), (600.0, 3000.0), (3000.0, 12000.0))
-
-
-@dataclass(frozen=True)
-class Section:
-    """One structural span of the track, from the self-similarity segmentation."""
-
-    start: float
-    end: float
-    label: str
-    destroy: bool = False
-
-    @property
-    def duration(self) -> float:
-        """Section length in seconds."""
-        return self.end - self.start
 
 
 @dataclass(frozen=True, eq=False)
@@ -83,7 +70,7 @@ class VideoFeatures:
     shot_boundaries: np.ndarray
     motion_energy: np.ndarray
     luma: np.ndarray
-    #: Per-frame RMS chroma per axis (:func:`~syncsummoner.aesthetics.levels.chroma_rms`).
+    #: Per-frame RMS chroma per axis (:func:`~pyvidaesthetics.levels.chroma_rms`).
     chroma: np.ndarray
     #: ITU-T P.910 spatial and temporal information per frame, at the size takes are judged at.
     si: np.ndarray | None = None
@@ -255,55 +242,6 @@ def band_envelopes(
 def write_cv_wav(path: str | Path, bands: np.ndarray, sr: int) -> None:
     """Write band envelopes as an interleaved WAV for the device's audio/CV inputs."""
     wavfile.write(str(path), int(sr), (np.clip(bands.T, -1.0, 1.0) * 32767).astype(np.int16))
-
-
-def self_similarity(feat: np.ndarray) -> np.ndarray:
-    """Cosine self-similarity matrix of a ``(D, T)`` feature sequence."""
-    f = feat / (np.linalg.norm(feat, axis=0, keepdims=True) + EPS)
-    return f.T @ f
-
-
-def novelty(ssm: np.ndarray, *, kernel_frames: int) -> np.ndarray:
-    """Foote checkerboard novelty, computed separably because the kernel is rank one."""
-    half = max(1, min(kernel_frames // 2, ssm.shape[0] // 2))
-    x = np.linspace(-2.0, 2.0, 2 * half + 1)
-    w = np.sign(x) * np.exp(-0.5 * x * x)
-    corr = ndimage.correlate1d(ssm, w, axis=0, mode="nearest")
-    nov = np.diagonal(ndimage.correlate1d(corr, w, axis=1, mode="nearest")).copy()
-    nov -= nov.min()
-    return nov / (nov.max() + EPS)
-
-
-def segment(
-    feat: np.ndarray,
-    rate: float,
-    *,
-    kernel_s: float = 8.0,
-    min_section_s: float = 6.0,
-    prominence_sigma: float = 1.0,
-) -> tuple[Section, ...]:
-    """Sections from checkerboard novelty peaks, labelled by mutual feature similarity."""
-    n = feat.shape[1]
-    total = n / rate
-    if n < 4:
-        return (Section(0.0, total, "A"),)
-    nov = novelty(self_similarity(feat), kernel_frames=max(3, int(kernel_s * rate)))
-    peaks, _ = signal.find_peaks(
-        nov, distance=max(1, int(min_section_s * rate)), prominence=prominence_sigma * nov.std()
-    )
-    bounds = np.unique(np.concatenate(([0], peaks, [n])))
-    means = np.stack([feat[:, a:b].mean(axis=1) for a, b in zip(bounds[:-1], bounds[1:])], axis=1)
-    sim = self_similarity(means)
-    off = sim[~np.eye(sim.shape[0], dtype=bool)]
-    thresh = float(np.median(off)) if off.size else 1.0
-    labels: list[str] = []
-    for k in range(sim.shape[0]):
-        prev = sim[k, :k]
-        j = int(np.argmax(prev)) if prev.size else -1
-        labels.append(labels[j] if j >= 0 and prev[j] > thresh else chr(ord("A") + len(set(labels))))
-    return tuple(
-        Section(float(a / rate), float(b / rate), lab) for a, b, lab in zip(bounds[:-1], bounds[1:], labels)
-    )
 
 
 def information_content(

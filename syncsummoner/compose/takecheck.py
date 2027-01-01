@@ -7,7 +7,7 @@ A bar is dead too where the capture card showed its own pictures for want of the
 (:func:`~syncsummoner.compose.lock.lost_frames`), read from the take's V4L2 frame log.
 Whether the output's motion follows the source's is no part of being alive. A bar is also unusable
 where the pictures the take would show there fail the general or red flash test
-(:func:`~syncsummoner.aesthetics.series_risk`), read from the decode's calibration-size colour, and is
+(:func:`~pyvidaesthetics.series_risk`), read from the decode's calibration-size colour, and is
 covered the same way. The finished picture is screened again as a whole (:func:`gate`), since a splice
 can join two safe takes into a flash.
 """
@@ -23,9 +23,9 @@ from typing import Callable, Mapping, Sequence
 
 import gateburner as gb
 import numpy as np
+import pyvidaesthetics as aesthetics
 from pyvidcapturectl.storage import captures
 
-from syncsummoner import aesthetics
 from syncsummoner.compose import lock
 from syncsummoner.compose.chroma import exchanged
 from syncsummoner.compose.cut import Cut
@@ -157,7 +157,7 @@ def trace(
     A given ``picked`` (per clip frame, the capture index showing it, -1 where none does) is
     the attribution as it is, and a given ``model`` is the clock as it is. Otherwise the strip's
     clock stands unless the motion's :func:`_explains` the output better by more than
-    :func:`~syncsummoner.aesthetics.critical_z`, chance among the lags searched, as a scrambled
+    :func:`~pyvidaesthetics.critical_z`, chance among the lags searched, as a scrambled
     strip loses.
     """
     count = int(np.size(source_ti))
@@ -208,7 +208,7 @@ def screen(
     ``full`` and ``space`` are the planes' range and matrix
     (:func:`~syncsummoner.probe.decoded.calibration_colour`) and ``swap`` exchanges the chroma pair,
     as a take that came back exchanged is spliced. The calibration size is an area scaling, which keeps
-    every flashing region larger than its pixels, and is under :func:`~syncsummoner.aesthetics.flash_risk`'s
+    every flashing region larger than its pixels, and is under :func:`~pyvidaesthetics.flash_risk`'s
     own, so the tests see what they would at that size.
     """
     order = np.array([0, 2, 1] if swap else [0, 1, 2])
@@ -247,7 +247,7 @@ def flashing(
 
 
 def unsafe_spans(risk: aesthetics.FlashRisk, fps: float) -> str:
-    """The seconds a :class:`~syncsummoner.aesthetics.FlashRisk` fails over, and its peak rates."""
+    """The seconds a :class:`~pyvidaesthetics.FlashRisk` fails over, and its peak rates."""
     spans = ", ".join(f"{a / fps:.2f}-{b / fps:.2f}s" for a, b in risk.windows)
     return f"{risk.flashes_per_s:.1f} flashes/s, {risk.red_flashes_per_s:.1f} red flashes/s, at {spans}"
 
@@ -365,7 +365,7 @@ def fault(out: Trace, a: int, b: int, kept: aesthetics.Survival) -> Fault | None
     transition is between two of the bar's own frames; one across a bar's edge belongs to neither, since
     covering either changes it and :func:`gate` judges what the splice made of it. Judged next, since a
     flash between plain fields is also flat. Flat: not mostly frames whose luma spans more than one
-    8-bit step, or SI under the source's :func:`~syncsummoner.aesthetics.live_floor`; frozen: TI under it, or
+    8-bit step, or SI under the source's :func:`~pyvidaesthetics.live_floor`; frozen: TI under it, or
     :func:`~syncsummoner.device.recorder.held` unable to tell the bar from one picture under
     capture noise while its motion does not follow the source either, since a held picture's TI
     is that noise and independent of the source's.

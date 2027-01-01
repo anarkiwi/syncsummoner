@@ -21,10 +21,10 @@ from typing import Any, Callable, Iterable, Iterator, Sequence
 
 import cv2
 import numpy as np
+import pyvidaesthetics as aesthetics
 from pyvidcapturectl.storage import captures
 from threadpoolctl import threadpool_limits
 
-from syncsummoner import aesthetics
 from syncsummoner.probe import pipeline
 from syncsummoner.probe import decoded, repeatability
 from syncsummoner.probe.archive import EXCHANGED, GAP, FrameArchive, stimulus_of

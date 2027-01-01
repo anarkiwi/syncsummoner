@@ -893,7 +893,7 @@ that failed:
 ss render --help    # every flag above
 
 docker run --rm -v "$PWD:/work" --entrypoint /venv/bin/python anarkiwi/syncsummoner \
-  -m syncsummoner.aesthetics score final.mp4   # perceptual metrics, no device needed
+  -m pyvidaesthetics score final.mp4   # perceptual metrics, no device needed
 ```
 
 The photosensitive-seizure veto is a hard constraint rather than a score: a

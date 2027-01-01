@@ -13,9 +13,9 @@ from typing import Any, Mapping
 
 import gateburner as gb
 import numpy as np
+from pyvidaesthetics.temporal import multiscale_changes
 from pyvidcapturectl.v4l2rec import FLAG_ERROR
 
-from syncsummoner.aesthetics.temporal import multiscale_changes
 from syncsummoner.compose import chroma, frameline, locktake
 from syncsummoner.compose.cut import Cut
 from syncsummoner.compose.evidence import Evidence, EvidenceError

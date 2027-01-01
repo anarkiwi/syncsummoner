@@ -252,7 +252,7 @@ def bar_edges(source: str, audio: str | None, shot: int | None, fps: float) -> A
 
 def clip_ti(luma: Any, lead: int, tail: int) -> Any:
     """TI of each clip frame against the frame played before it, the lead-in's last for the first."""
-    from syncsummoner.aesthetics.survival import information
+    from pyvidaesthetics.survival import information
 
     return information(luma[lead - 1 : len(luma) - tail])[1][1:]
 

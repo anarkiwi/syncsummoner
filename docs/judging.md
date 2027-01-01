@@ -140,7 +140,7 @@ has bit p−1 set for a write to parameter p and −1 for uncertain intervals.
 [split checks and prediction](temporal.md#held-out-prediction).
 Regenerate version 1 sidecars from the recordings before evaluation.
 
-The standalone `syncsummoner.aesthetics.temporal.temporal_changes` also accepts
+The standalone `pyvidaesthetics.temporal.temporal_changes` also accepts
 a frame span and batch size. CPU and CUDA use signed differences and integer
 reductions before division. CUDA requires the `gpu` extra and a compatible
 NVIDIA driver. Use one process per GPU to amortize initialization and avoid

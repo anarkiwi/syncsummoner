@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from pyvidaesthetics.prediction import heldout_bits, mixture_bits, switching_bits
 
 from syncsummoner.compose.horizons import Direct, adaptive, examples, initial_expert
-from syncsummoner.aesthetics.prediction import heldout_bits, mixture_bits, switching_bits
 from syncsummoner.device.profile import PARAM_COUNT, PARAM_MAX
 from syncsummoner.progress import track
 

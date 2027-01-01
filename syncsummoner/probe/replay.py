@@ -20,10 +20,10 @@ from typing import Any, Callable, Iterable, Iterator, NamedTuple
 import cv2  # pylint: disable=no-member  ; cv2 is a compiled extension pylint cannot introspect
 import gateburner as gb
 import numpy as np
+import pyvidaesthetics as aesthetics
 from scipy.stats import norm
 from threadpoolctl import threadpool_limits
 
-from syncsummoner import aesthetics
 from syncsummoner.probe import pipeline
 from syncsummoner.device.declared import UndeclaredProgramError
 from syncsummoner.device.profile import MeasurementRecord, ProgramProfile, Source
@@ -221,7 +221,7 @@ def select_shift(pooled: np.ndarray) -> dict:
 
     A difference of two unit z scores has twice their variance; the bound is Bonferroni over the shifts.
     """
-    from syncsummoner.aesthetics.survival import critical_z  # pylint: disable=import-outside-toplevel
+    from pyvidaesthetics.survival import critical_z  # pylint: disable=import-outside-toplevel
 
     best = int(np.argmax(pooled))
     others = np.delete(pooled, best)

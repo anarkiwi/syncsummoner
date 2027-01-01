@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 import numpy as np
+from pyvidaesthetics.survival import critical_z
 from scipy.stats import norm, wilcoxon
 
 from syncsummoner.compose import evidence as ev
-from syncsummoner.aesthetics.survival import critical_z
 from syncsummoner.compose import matched
 
 __all__ = ["MEASURED", "POOLED", "Response", "differences", "response", "steps_of", "take_scores"]

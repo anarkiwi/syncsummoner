@@ -72,7 +72,7 @@ def _with_replicates(vectors, replicates, rng):
 
 def downscale(frames, max_width):
     """Shrink frames before analysis, sharing the analyzer's own resampling."""
-    from syncsummoner.aesthetics.levels import downscale as shrink
+    from pyvidaesthetics.levels import downscale as shrink
 
     return [shrink(f, max_width=max_width) for f in frames]
 
