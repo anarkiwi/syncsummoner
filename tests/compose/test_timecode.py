@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 import pytest
 
+from pyvidcapturectl import clips
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import render as R
 from syncsummoner.compose import timecode as T
@@ -147,7 +148,7 @@ def encoded_fixture(monkeypatch):
         open(argv[-1], "wb").close()  # pylint: disable=consider-using-with
         return types.SimpleNamespace(stdin=Pipe(), stderr=io.BytesIO(b""), wait=lambda: 0, returncode=0)
 
-    monkeypatch.setattr(T.subprocess, "Popen", popen)
+    monkeypatch.setattr(clips.subprocess, "Popen", popen)
     return written
 
 
@@ -230,7 +231,7 @@ def test_a_dead_encoder_is_reported_as_what_it_said(monkeypatch, tmp_path):
         said = io.BytesIO(b"Error opening output timecoded.mkv: Permission denied\n")
         return types.SimpleNamespace(stdin=Pipe(), stderr=said, wait=lambda: 1, returncode=1)
 
-    monkeypatch.setattr(T.subprocess, "Popen", popen)
+    monkeypatch.setattr(clips.subprocess, "Popen", popen)
     with pytest.raises(RuntimeError, match="Permission denied"):
         R.write_timecoded(source, tmp_path / "tc.mkv", config=CONFIG, lead=2, tail=2, cache=tmp_path)
     assert not list(tmp_path.glob("timecoded-*"))
@@ -238,11 +239,11 @@ def test_a_dead_encoder_is_reported_as_what_it_said(monkeypatch, tmp_path):
 
 def test_a_clip_is_encoded_once_per_key_whatever_the_scratch_is_named(monkeypatch, tmp_path, caplog):
     source, cache = synthetic(tmp_path, count=5), tmp_path / "cache"
-    encodes, real = [], T._encode_timecoded  # pylint: disable=protected-access
-    monkeypatch.setattr(T, "_encode_timecoded", lambda *a, **k: encodes.append(k["key"]) or real(*a, **k))
+    encodes, real = [], clips._encode_timecoded  # pylint: disable=protected-access
+    monkeypatch.setattr(clips, "_encode_timecoded", lambda *a, **k: encodes.append(k["key"]) or real(*a, **k))
     kw = {"config": CONFIG, "lead": 2, "tail": 1, "cache": cache}
     first = R.write_timecoded(source, tmp_path / "a.mkv", **kw)
-    with caplog.at_level(logging.INFO, logger="syncsummoner"):
+    with caplog.at_level(logging.INFO, logger="pyvidcapturectl"):
         again = R.write_timecoded(source, tmp_path / "b.mkv", **kw)
         R.write_timecoded(source, tmp_path / "b.mkv", **kw)
     assert first == again == 5 and len(encodes) == 1
@@ -260,8 +261,8 @@ def test_a_clip_is_encoded_once_per_key_whatever_the_scratch_is_named(monkeypatc
 
 def test_a_changed_setting_source_or_entry_is_encoded_afresh(monkeypatch, tmp_path):
     source, cache = synthetic(tmp_path, count=5), tmp_path / "cache"
-    encodes, real = [], T._encode_timecoded  # pylint: disable=protected-access
-    monkeypatch.setattr(T, "_encode_timecoded", lambda *a, **k: encodes.append(k["key"]) or real(*a, **k))
+    encodes, real = [], clips._encode_timecoded  # pylint: disable=protected-access
+    monkeypatch.setattr(clips, "_encode_timecoded", lambda *a, **k: encodes.append(k["key"]) or real(*a, **k))
     kw = {"lead": 2, "tail": 1, "cache": cache}
     R.write_timecoded(source, tmp_path / "tc.mkv", config=CONFIG, **kw)
     R.write_timecoded(source, tmp_path / "tc.mkv", config=replace(CONFIG, bits=12), **kw)
@@ -280,7 +281,7 @@ def test_a_scratch_on_another_filesystem_is_a_copy(monkeypatch, tmp_path):
     def cross_device(*args):
         raise OSError(18, "Invalid cross-device link", *args)
 
-    monkeypatch.setattr(T.os, "link", cross_device)
+    monkeypatch.setattr(clips.os, "link", cross_device)
     source = synthetic(tmp_path, count=5)
     R.write_timecoded(source, tmp_path / "tc.mkv", config=CONFIG, lead=1, tail=1, cache=tmp_path / "cache")
     (entry,) = (tmp_path / "cache").glob("*.mkv")

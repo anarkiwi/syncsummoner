@@ -78,7 +78,9 @@ def test_timestamps_and_frame_log_come_from_the_sidecar(tmp_path):
 
 def test_inspection_point_samples_rgb_so_the_card_s_own_pixels_are_judged(monkeypatch, tmp_path):
     argv = []
-    monkeypatch.setattr(rec.subprocess, "run", fake_run(argv, stdout=flat_stream([0, 90, 180, 255])))
+    monkeypatch.setattr(
+        "pyvidcapturectl.inspection.subprocess.run", fake_run(argv, stdout=flat_stream([0, 90, 180, 255]))
+    )
     report = inspect_take(tmp_path / "take.mkv")
     assert report.frames == 4 and report.picture == 0, "uniform fields are dead at any brightness"
     assert report.luma == pytest.approx(np.mean([0, 90, 180, 255]) / 255.0, abs=1e-4)

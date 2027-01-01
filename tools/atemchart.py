@@ -5,8 +5,9 @@ from pathlib import Path
 import subprocess
 import numpy as np
 from tqdm import tqdm
-from syncsummoner.compose.timecode import TIMECODE_X264
-from syncsummoner.probe.patterns import generate, timecode_row
+from pyvidcapturectl.clips import TIMECODE_X264
+from pyvidcapturectl.patterns import generate
+from pyvidcapturectl.timecode import timecode_row
 
 SHOTS = (
     "smpte_bars",

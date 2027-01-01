@@ -38,6 +38,7 @@ from syncsummoner.probe.footage import (
     clock_model,
     motion_model,
     motion_span,
+    nanoseconds,
     source_frame,
     source_series,
     unit_frames,
@@ -295,7 +296,7 @@ def survival_metrics(
             for group_rows in groups
             for members in [group_rows[motion_span(named[group_rows], stimulus, setpoint[group_rows[0]])]]
         ], "take"
-    times = np.array([row.captured for row in rows], dtype=np.float64)
+    times = nanoseconds([row.captured for row in rows])
     bits, strip_px = int(stimulus["bits"]), int(stimulus["strip_px"])
     codes = np.array(
         [
@@ -309,7 +310,7 @@ def survival_metrics(
     if model is None:
         return [{} for _ in groups], how
     shown = attribute(times, model)
-    unwrapped = np.rint((times - model.origin) / model.interval).astype(np.int64)
+    unwrapped = model.unwrapped(times)
     return [
         _kept(frames, picked, unwrapped[picked], series, period)
         for members in groups

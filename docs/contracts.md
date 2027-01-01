@@ -20,7 +20,11 @@ See [hardware.md](hardware.md) for the recording formats.
 
 ## `pyvidcapturectl`
 
-Capture 0.1.1 provides the frame clock, strip anchors, recovery and attribution.
+Capture 0.1.2 provides the frame clock, strip anchors, loop attribution,
+registration and capture diagnostics. Its [offline decoder](https://github.com/anarkiwi/pyvidcapturectl/blob/main/docs/analysis.md)
+stores integer presentation nanoseconds in schema 2 feature caches. Older
+caches rebuild from the original recording and its sidecar on first use.
+Syncsummoner adapts indexed rasters and classifies program styles.
 Syncsummoner supplies trusted intervals from the wire log and stores the resulting
 picks with its take. Keep absolute timestamps in integer nanoseconds. The clock
 fit uses float32 offsets around an integer baseline. Recompute picks from the
@@ -33,7 +37,11 @@ for the evidence required by each alignment method.
 ## `pyvidaesthetics`
 
 The compatibility path `syncsummoner.aesthetics` resolves to the same exported types.
-Analyzer 0.5 uses float32 measurement arrays, including response distances. Preserve version provenance when comparing profiles.
+Analyzer 0.5.1 supplies matched controls, settling windows, response fitting,
+forecasts and synthetic motion. The float32 renderer includes its version in
+stimulus keys. Keep archived source clips for exact replay and record the
+analyzer version when comparing fitted profiles. Forecasting uses the
+`forecast` extra. The isolated aesthetics installation excludes it.
 
 ```python
 gabor_bank(*, n_orientations=4, n_scales=5, ksize=31) -> np.ndarray      # (S, O, ksize, ksize) float32
