@@ -675,3 +675,40 @@ def test_program_info_failure_preserves_other_findings(rig, monkeypatch):
     found = by_check(rig(shell=shell).checks())
     assert found["device.format"].ok and not found["program.identity"].ok
     assert "no reply" in found["program.identity"].detail
+
+
+@pytest.mark.parametrize("mode,ok", [("1080p30", True), ("1080p24", False)])
+def test_atem_session_format(monkeypatch, rig, mode, ok):
+    from unittest.mock import MagicMock
+    from pyatemctl import ethernet, switcher
+
+    transport = MagicMock()
+    monkeypatch.setattr(ethernet, "Ethernet", lambda host: transport)
+    monkeypatch.setattr(
+        switcher.Switcher,
+        "sync",
+        lambda _: {"model": 15, "video_mode": mode, "aux": 10010, "inputs": {10010: {"name": "Program"}}},
+    )
+    findings = by_check(rig(atem_host="switch.example").run())
+    assert findings["atem.format"].ok is ok
+    assert "Program" in findings["atem.reachable"].detail
+    transport.__exit__.assert_called_once()
+
+
+def test_atem_unreachable(monkeypatch):
+    from pyatemctl import ethernet
+
+    def offline(host):
+        raise TimeoutError(host)
+
+    monkeypatch.setattr(ethernet, "Ethernet", offline)
+    (finding,) = dr.check_atem("missing.example", "1080p30")
+    assert not finding.ok and "missing.example" in finding.detail
+
+
+def test_atem_subcommand(monkeypatch, capsys):
+    from pyatemctl import network
+
+    monkeypatch.setattr(network, "ethernet", lambda host: {"address": host})
+    assert cli.main(["device", "atem", "network", "status", "--host", "192.0.2.10"]) == 0
+    assert "192.0.2.10" in capsys.readouterr().out

@@ -1,8 +1,4 @@
-"""Command line entry point.
-
-Subcommand modules are imported lazily so a partial install, or a missing
-optional dependency, only breaks the subcommands that need it.
-"""
+"""Command line entry point with lazy imports for hardware and analysis tasks."""
 
 from __future__ import annotations
 
@@ -48,13 +44,16 @@ def _doctor_cmd(args: argparse.Namespace) -> int:
     if args.takes:
         from syncsummoner.compose.render import RenderConfig
 
-        if args.loop or args.latency or args.fix:
-            raise ValueError("--takes is offline and incompatible with --loop, --latency or --fix")
+        if args.loop or args.latency or args.fix or args.atem_host:
+            raise ValueError(
+                "--takes is offline and incompatible with --loop, --latency, --fix or --atem-host"
+            )
         summary = diagnose_takes(args.takes, RenderConfig.for_format(args.format), reference=args.reference)
         return emit(summary)
     doctor = Doctor(
         Format(args.format, *SESSION_FORMATS[args.format]),
         host=args.source_host or DEFAULT_HOST,
+        atem_host=args.atem_host,
         capture=args.capture,
         open_transport=lambda: Transport.open(serial=args.serial, stall=args.stall),
         latency_params=args.latency_params,
@@ -705,6 +704,8 @@ def _add_link_args(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     """Construct the argument parser for every subcommand."""
+    from pyatemctl import cli as atem_cli
+
     parser = argparse.ArgumentParser(prog="syncsummoner", description=__doc__)
     parser.add_argument("--serial", help="select a specific Videomancer by serial")
     parser.add_argument(
@@ -720,6 +721,9 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
 
     device = sub.add_parser("device", help="discovery, status and rig diagnostics")
     device_sub = device.add_subparsers(dest="device_cmd", required=True)
+    atem = device_sub.add_parser("atem", help="ATEM Mini Pro ISO switcher control")
+    atem.set_defaults(func=atem_cli.dispatch)
+    atem_cli.add_commands(atem)
     for name in ("list", "ping"):
         device_sub.add_parser(name).set_defaults(func=_device_cmd)
     programs = device_sub.add_parser("programs")
@@ -734,6 +738,7 @@ def build_parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-state
     doctor.add_argument("--takes", nargs="+", help="diagnose takes offline")
     doctor.add_argument("--reference", help="check Passthru against an .ssr chart")
     doctor.add_argument("--source-host", help="ssh target driving the stimulus and the HDMI link")
+    doctor.add_argument("--atem-host", help="check an inline ATEM over Ethernet against the session format")
     doctor.add_argument("--format", default="1080p30", help="session format the rig runs at")
     doctor.add_argument("--capture", default="/dev/video0")
     doctor.add_argument("--loop", action="store_true", help="capture bars through Passthru")

@@ -228,6 +228,7 @@ class Doctor:
         fmt: Format,
         *,
         host: str = DEFAULT_HOST,
+        atem_host: str | None = None,
         capture: str = "/dev/video0",
         runner: Runner | None = None,
         sysfs: Path = Path("/sys"),
@@ -248,6 +249,7 @@ class Doctor:
         clock: Callable[[], float] = time.monotonic,
     ):
         self.fmt = fmt
+        self.atem_host = atem_host
         self.capture = capture
         self._runner = ssh_runner(host) if runner is None else runner
         self._sysfs = Path(sysfs)
@@ -523,6 +525,8 @@ class Doctor:
     def checks(self, *, loop: bool = False, latency: bool = False) -> list[Finding]:
         """Every check, the device opened once for its own checks, the latency and the loop."""
         found = self.source() + self.card()
+        if self.atem_host:
+            found += check_atem(self.atem_host, self.fmt.name)
         try:
             transport = self._open_transport()
         except PortBusyError as err:
@@ -565,3 +569,29 @@ class Doctor:
         for action in applied:
             LOG.info("fixed: %s", action)
         return self.checks(loop=loop, latency=latency) if applied else found
+
+
+def check_atem(host: str, timing: str) -> list[Finding]:
+    """Check the inline switcher's video standard without changing its routing."""
+    from pyatemctl.ethernet import Ethernet
+    from pyatemctl.switcher import Switcher, MINI_PRO_ISO
+
+    try:
+        with Ethernet(host) as transport:
+            state = Switcher(transport).sync()
+        if state["model"] != MINI_PRO_ISO:
+            raise ValueError("expected an ATEM Mini Pro ISO")
+        mode = state["video_mode"]
+        aux = state["aux"]
+        source = state["inputs"].get(aux, {}).get("name", str(aux))
+    except (OSError, RuntimeError, ValueError, KeyError) as err:
+        return [Finding("atem.reachable", False, str(err), "check the switcher address and UDP port 9910")]
+    return [
+        Finding("atem.reachable", True, f"{host}, HDMI output {source} ({aux})"),
+        _check(
+            "atem.format",
+            mode == timing,
+            f"output timing {mode}, session {timing}",
+            "match the switcher video standard to the session or bypass the switcher",
+        ),
+    ]
