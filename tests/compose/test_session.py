@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 import pytest
-from pyavermedia import v4l2rec
+from pyvidcapturectl import v4l2rec
 
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import locktake as LT

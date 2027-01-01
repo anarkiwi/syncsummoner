@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
-from pyavermedia.stored import captures
+from pyvidcapturectl.storage import captures
 from pyvmancer.const import ROUTE_HDMI_IN
 
 from syncsummoner import naming
@@ -334,7 +334,7 @@ def _attempt(
         judged = judge_take(out, clip=clip, config=config, program=program)
         chroma.judge(out, clip, config, lead=layout.lead)
     except LockError as err:
-        from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+        from pyvidcapturectl.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
 
         lost = int(np.clip(np.diff(read_log(out)["sequence"]) - 1, 0, None).sum())
         if lost:
@@ -406,7 +406,7 @@ def render_played(
     owned = rig is None
     rig = open_rig(config, capture=False) if owned else rig
     if recorder is None:
-        from pyavermedia.recorder import Recorder
+        from pyvidcapturectl.recorder import Recorder
 
         recorder = Recorder(width=config.width, height=config.height, fps=config.fps)
     autos = plan_automation(score, profiles, fps=config.fps)

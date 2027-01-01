@@ -6,7 +6,7 @@ import json
 
 import numpy as np
 import pytest
-from pyavermedia import v4l2rec as vr
+from pyvidcapturectl import v4l2rec as vr
 
 from syncsummoner import cli
 from syncsummoner.device.playout import FLIP

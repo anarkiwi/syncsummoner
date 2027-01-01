@@ -172,7 +172,7 @@ def test_certifyfit_transfer_reads_occupied_bins_only():
 
 def _card(n: int, gaps: dict) -> np.ndarray:
     """``n`` captures at 60 Hz, the card delivering nothing for ``gaps[k]`` ns before capture ``k``."""
-    from pyavermedia.v4l2rec import FRAME
+    from pyvidcapturectl.v4l2rec import FRAME
 
     log = np.zeros(n, FRAME)
     log["sequence"] = np.arange(n)
@@ -209,7 +209,7 @@ def test_signalloss_counts_coincidences_across_takes_against_shifts():
 def test_signalloss_reports_a_session_takes_events_on_its_plan(tmp_path, monkeypatch, capsys):
     """A take's lost spans and events are named on its plan's setpoints, and two takes compared."""
     from syncsummoner.compose import lock
-    from pyavermedia import v4l2rec
+    from pyvidcapturectl import v4l2rec
     from syncsummoner.probe import decoded
     from syncsummoner.probe.locked import plan_sweep, write_plan
 

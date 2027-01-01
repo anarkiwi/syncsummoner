@@ -570,7 +570,7 @@ look faulted.
 | `ffmpeg -f v4l2 -input_format yuyv422 -c:v ffv1` | 29.8 fps |
 | `ffmpeg -f v4l2 -input_format mjpeg -c copy` | 59.8 fps |
 
-The host touches no frame while the rig runs: `pyavermedia.v4l2rec` dequeues
+The host touches no frame while the rig runs: `pyvidcapturectl.v4l2rec` dequeues
 the card's buffers with linuxpy and pipes them untouched into ffmpeg, which stores them
 (`-c:v copy` for MJPEG, FFV1 for an archive). The sidecar's timestamps are the driver's
 `CLOCK_MONOTONIC` buffer times, the clock `time.monotonic` reads, so frames attribute to
@@ -585,7 +585,7 @@ the stored ones as IVF, each with its capture's timestamp, so the file keeps rea
 sidecar (version 2: a header naming the stored fourcc, size and time base, then one row per
 capture) adds to each capture's `FRAME` row the stored frame showing it and its timestamp.
 `read_log` returns the `FRAME` rows of either version. Every reader opens a take through
-`pyavermedia.stored.captures`, which hands ffmpeg every capture as it arrived: an old
+`pyvidcapturectl.storage.captures`, which hands ffmpeg every capture as it arrived: an old
 take directly, a deduplicated one through a FIFO fed from the stored frames, each checked
 against its logged size and digest.
 

@@ -224,7 +224,7 @@ def _probe_cmd(args: argparse.Namespace) -> int:
 def _refit_cmd(args: argparse.Namespace) -> int:
     """Fit profiles from an archived run, with no device and no rig time."""
     from syncsummoner import aesthetics
-    from pyavermedia.recorder import require_ffmpeg
+    from pyvidcapturectl.recorder import require_ffmpeg
     from syncsummoner.naming import profile_path, slug
     from syncsummoner.probe.archive import FrameArchive
     from syncsummoner.probe.fit import save_measurements, save_profile
@@ -310,7 +310,7 @@ def _harvest_cmd(args: argparse.Namespace) -> int:
     """Drive a whole-library native frame archive run against the rig."""
     from syncsummoner.compose.render import SESSION_FORMATS
     from syncsummoner.device.playout import LoopPlayer
-    from pyavermedia.recorder import FFV1, require_ffmpeg
+    from pyvidcapturectl.recorder import FFV1, require_ffmpeg
     from syncsummoner.device.recorder import Recorder
     from syncsummoner.device.transport import Transport
     from syncsummoner.probe.archive import FrameArchive
@@ -497,7 +497,7 @@ def _lockcheck_cmd(args: argparse.Namespace) -> int:
     """Play a timecoded clip through the rig and judge the frame clock capture by capture."""
     from syncsummoner.compose import lockcheck as lockcheck_mod
     from syncsummoner.compose import render as render_mod
-    from pyavermedia.recorder import require_ffmpeg
+    from pyvidcapturectl.recorder import require_ffmpeg
 
     require_ffmpeg()
     config = render_mod.RenderConfig.for_format(
@@ -531,7 +531,7 @@ def _render_cmd(args: argparse.Namespace) -> int:
     from syncsummoner.compose import master as master_mod
     from syncsummoner.compose import render as render_mod
     from syncsummoner.compose.score import Score
-    from pyavermedia.recorder import require_ffmpeg
+    from pyvidcapturectl.recorder import require_ffmpeg
 
     require_ffmpeg()
     score = Score.load(Path(args.score))

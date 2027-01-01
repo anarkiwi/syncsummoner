@@ -124,8 +124,9 @@ vmancer shell "video status"        # source, timing, lock, output
 
 ## Capture card
 
-[pyavermedia](https://github.com/anarkiwi/pyavermedia) supplies the recorder,
-V4L2 sidecar readers and card diagnostics. Run `pyavermedia devices` to find the
+[pyvidcapturectl](https://github.com/anarkiwi/pyvidcapturectl) supplies recording,
+session management and V4L2 sidecar replay. [pyavermedia](https://github.com/anarkiwi/pyavermedia)
+supplies card diagnostics. Run `pyavermedia devices` to find the
 GC553G2 by serial or USB port. Check the advertised mode with
 `pyavermedia doctor --device /dev/video0`. Keep each recording with its
 `.v4l2` sidecar. Both archived and deduplicated takes remain readable.
@@ -137,7 +138,7 @@ update.
 
 ## Gotchas
 
-Only one process may hold `/dev/video0`. `pyavermedia.v4l2rec` records
+Only one process may hold `/dev/video0`. `pyvidcapturectl.v4l2rec` records
 the card, so nothing else may open it during a pass; a `Capture` handle left open
 makes the recorder exit immediately. Reopening costs a relock
 ([hardware.md](hardware.md#capture-lock-is-slow)), so a pass records once rather
@@ -211,7 +212,8 @@ python -m tools.atemcompare paired/srt.mkv paired/usb.mkv \
   --frames 900 --align-id 400 --samples 30 --out paired/compare.json
 ```
 
-Omit --usb for SRT alone. Add --cycle to load Colorbars and Derez, play
+The session manifest records host monotonic take boundaries. Use picture IDs
+for frame alignment. Omit --usb for SRT alone. Add --cycle to load Colorbars and Derez, play
 once under Derez, restore Passthru and play again. This changes the live
 program. Effects may obscure the bottom eight rows carrying the source ID.
 Inspect the recovered clip separately from the whole file. Keep the V4L2

@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 import numpy as np
-from pyavermedia.v4l2rec import FLAG_ERROR, read_log
+from pyvidcapturectl.v4l2rec import FLAG_ERROR, read_log
 
 from syncsummoner import naming
 from syncsummoner.compose import frameline, lock

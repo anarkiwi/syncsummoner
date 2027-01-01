@@ -13,7 +13,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from pyavermedia.stored import Stored, captures
+from pyvidcapturectl.storage import Stored, captures
 
 from syncsummoner.compose.chroma import swapped
 from syncsummoner.compose.takecheck import UnsafeOutputError, gate

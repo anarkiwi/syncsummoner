@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterable, Iterator, Sequence
 
 import cv2
 import numpy as np
-from pyavermedia.stored import captures
+from pyvidcapturectl.storage import captures
 from threadpoolctl import threadpool_limits
 
 from syncsummoner import aesthetics

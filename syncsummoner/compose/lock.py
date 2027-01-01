@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
-from pyavermedia.v4l2rec import FLAG_ERROR
+from pyvidcapturectl.v4l2rec import FLAG_ERROR
 
 from syncsummoner.compose import frameline, relock
 from syncsummoner.probe import decoded
@@ -848,7 +848,7 @@ def attribute_take(
     :class:`SignalLossError` where a clip frame no capture shows is one the card lost the signal over
     (:func:`lost_frames`).
     """
-    from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+    from pyvidcapturectl.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
 
     try:
         record = np.load(lock_path(take))
@@ -932,7 +932,7 @@ def read_live(
         f"[b]crop=iw:{strip_px}:0:ih-{strip_px},scale={width}:{strip_px}:flags=area[t];"
         "[s][t]vstack,format=yuv444p[o]"
     )
-    from pyavermedia.stored import captures  # pylint: disable=import-outside-toplevel
+    from pyvidcapturectl.storage import captures  # pylint: disable=import-outside-toplevel
 
     with captures(path, ffmpeg=ffmpeg) as source:
         argv = [ffmpeg, "-loglevel", "quiet", *source, "-filter_complex", graph, "-map", "[o]"]
@@ -953,7 +953,7 @@ def live_attribution(
     The captures the recording has stored are attributed as a finished take's would be; the
     frame log is cut to them, since the card's sidecar runs ahead of the encoder's file.
     """
-    from pyavermedia.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
+    from pyvidcapturectl.v4l2rec import read_log  # pylint: disable=import-outside-toplevel
 
     frames = read_log(take)
     size = min(codes.size, frames.size)

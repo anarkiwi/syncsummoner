@@ -121,7 +121,7 @@ def tears(captured: np.ndarray, source: np.ndarray) -> tuple[int, int]:
 def judge(take: str | Path, *, config: Any, clip: str | Path | None = None) -> LockReport:
     """Judge a recorded take; with ``clip`` (a Passthru take's played clip) also check for tears."""
     from syncsummoner.device.playout import flip_summary
-    from pyavermedia.v4l2rec import FLAG_ERROR, read_log
+    from pyvidcapturectl.v4l2rec import FLAG_ERROR, read_log
 
     ffmpeg, spec = getattr(config, "ffmpeg", "ffmpeg"), decoded.Spec.of(config)
     features = decoded.features(take, spec, ffmpeg=ffmpeg)
@@ -200,7 +200,7 @@ def lockcheck(
     owned = rig is None
     rig = render.open_rig(config, capture=False) if owned else rig
     if recorder is None:
-        from pyavermedia.recorder import MJPEG, Recorder
+        from pyvidcapturectl.recorder import MJPEG, Recorder
 
         recorder = Recorder(width=config.width, height=config.height, fps=config.fps, mode=MJPEG)
     try:

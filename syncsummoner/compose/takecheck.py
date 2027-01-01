@@ -23,7 +23,7 @@ from typing import Callable, Mapping, Sequence
 
 import gateburner as gb
 import numpy as np
-from pyavermedia.stored import captures
+from pyvidcapturectl.storage import captures
 
 from syncsummoner import aesthetics
 from syncsummoner.compose import lock

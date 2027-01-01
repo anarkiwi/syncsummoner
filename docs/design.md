@@ -520,7 +520,7 @@ its vblank sequence and time, and any missed vblank a fault
 `LoopPlayer` cycles uploaded raw frames through the same player at a rate that
 is a whole number of vblanks (10 fps by default). The card's captures are kept,
 with their driver sequence, timestamp and digest, in a `<take>.v4l2` sidecar by
-`pyavermedia.v4l2rec`
+`pyvidcapturectl.v4l2rec`
 ([hardware.md](hardware.md#capture-is-stored-never-decoded-while-it-runs)).
 
 A take's clip opens on a lead-in (`RenderConfig.lead_in_s`, 40 s) whose strips

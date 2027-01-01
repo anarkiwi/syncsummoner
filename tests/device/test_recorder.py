@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from pyavermedia import v4l2rec
+from pyvidcapturectl import v4l2rec
 from pyvmancer.errors import DeviceGoneError, StallError
 
 from syncsummoner.device import recorder as rec

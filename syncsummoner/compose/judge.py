@@ -13,7 +13,7 @@ from typing import Any, Mapping
 
 import gateburner as gb
 import numpy as np
-from pyavermedia.v4l2rec import FLAG_ERROR
+from pyvidcapturectl.v4l2rec import FLAG_ERROR
 
 from syncsummoner.aesthetics.temporal import multiscale_changes
 from syncsummoner.compose import chroma, frameline, locktake

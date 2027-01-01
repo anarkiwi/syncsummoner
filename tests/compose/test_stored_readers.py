@@ -7,7 +7,7 @@ import subprocess
 
 import numpy as np
 import pytest
-from pyavermedia.v4l2rec import sidecar
+from pyvidcapturectl.v4l2rec import sidecar
 
 from syncsummoner.compose import lock as LK
 from syncsummoner.compose import master as M

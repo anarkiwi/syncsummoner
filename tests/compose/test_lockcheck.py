@@ -7,8 +7,8 @@ import types
 
 import numpy as np
 import pytest
-from pyavermedia import recorder as recorder_mod
-from pyavermedia.v4l2rec import sidecar
+from pyvidcapturectl import recorder as recorder_mod
+from pyvidcapturectl.v4l2rec import sidecar
 
 from syncsummoner.compose import lock as L
 from syncsummoner.compose import lockcheck as LC
